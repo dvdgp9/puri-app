@@ -129,6 +129,7 @@ try {
                 </p>
             </div>
             <div class="center-header-right">
+                <button type="button" class="btn btn-secondary" onclick="openWaitlists()">Listas de espera</button>
                 <a class="btn btn-secondary" href="dashboard.php?importar_programa=1&amp;centro_id=<?= (int) $centro_id ?>">Cargar datos</a>
                 <button onclick="editCenter(<?= $centro['id'] ?>)" class="btn btn-primary">
                     <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 16 16">
@@ -256,6 +257,154 @@ try {
         </div>
     </div>
 
+    <!-- Listas de espera: compartidas por los coordinadores del centro -->
+    <div id="waitlistModal" class="modal-overlay" aria-hidden="true">
+        <div class="modal modal-xlarge waitlist-modal" role="dialog" aria-modal="true" aria-labelledby="waitlistTitle">
+            <div class="modal-header">
+                <h3 class="modal-title" id="waitlistTitle">Listas de espera</h3>
+                <button class="modal-close" onclick="closeWaitlistModal('waitlistModal')" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="waitlist-toolbar">
+                    <select id="waitlistSelect" class="form-input" aria-label="Lista de espera"></select>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openWaitlistForm()">+ Nueva lista</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-needs-list onclick="openWaitlistForm(Waitlist.listId)">Editar / mover</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-needs-list onclick="openWaitlistImport()">Pegar listado</button>
+                    <button type="button" class="btn btn-secondary btn-sm waitlist-danger" data-needs-list onclick="deleteWaitlist()">Eliminar</button>
+                </div>
+                <p class="waitlist-activities" id="waitlistActivities"></p>
+                <div class="waitlist-filters" id="waitlistFilters" role="group" aria-label="Filtrar por estado"></div>
+                <input type="search" id="waitlistSearch" class="form-input waitlist-search" placeholder="Buscar por nombre, tutor, piscina o teléfono...">
+                <div class="table-container">
+                    <table class="data-table waitlist-table">
+                        <thead>
+                            <tr>
+                                <th>Nº</th>
+                                <th>Solicitud</th>
+                                <th>Nombre</th>
+                                <th>F. nacimiento</th>
+                                <th>Padre/madre/tutor</th>
+                                <th>Piscina</th>
+                                <th>Contacto</th>
+                                <th>Estado</th>
+                                <th>Último comentario</th>
+                            </tr>
+                        </thead>
+                        <tbody id="waitlistRows"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="waitlistFormModal" class="modal-overlay" aria-hidden="true">
+        <div class="modal modal-large" role="dialog" aria-modal="true" aria-labelledby="waitlistFormTitle">
+            <div class="modal-header">
+                <h3 class="modal-title" id="waitlistFormTitle">Nueva lista de espera</h3>
+                <button class="modal-close" onclick="closeWaitlistModal('waitlistFormModal')" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="waitlistForm">
+                    <input type="hidden" id="waitlistFormId">
+                    <div class="form-group">
+                        <label for="waitlistFormName">Nombre de la lista *</label>
+                        <input type="text" id="waitlistFormName" maxlength="150" required placeholder="Ejemplo: Natación infantil">
+                    </div>
+                    <div class="form-group">
+                        <label>Actividades a las que aplica *</label>
+                        <p class="form-hint" id="waitlistFormHint">Marca las actividades. Para mover la lista a otro curso, desmarca las antiguas y marca las nuevas: las personas se conservan.</p>
+                        <div class="waitlist-activity-picker" id="waitlistActivityPicker"></div>
+                    </div>
+                    <div class="roster-preview-warning" id="waitlistFormWarning" hidden></div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeWaitlistModal('waitlistFormModal')">Cancelar</button>
+                <button type="submit" form="waitlistForm" class="btn btn-primary" id="waitlistFormSubmit">Crear lista</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="waitlistImportModal" class="modal-overlay" aria-hidden="true">
+        <div class="modal modal-large" role="dialog" aria-modal="true" aria-labelledby="waitlistImportTitle">
+            <div class="modal-header">
+                <h3 class="modal-title" id="waitlistImportTitle">Pegar listado</h3>
+                <button class="modal-close" onclick="closeWaitlistModal('waitlistImportModal')" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="form-hint">Copia las filas de la hoja de respuestas del formulario <strong>incluida la fila de cabecera</strong> y pégalas aquí. Se reconocen las columnas Marca temporal, Nombre, Apellidos, Fecha de nacimiento, Nombre padre/madre/tutor, Piscina, Teléfono y Email. Puedes volver a pegar la hoja entera: las solicitudes que ya están no se repiten.</p>
+                <textarea id="waitlistImportText" rows="10" class="waitlist-import-text" placeholder="Marca temporal&#9;Nombre&#9;Apellidos&#9;..."></textarea>
+                <div id="waitlistImportPreview" class="waitlist-import-preview" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeWaitlistModal('waitlistImportModal')">Cancelar</button>
+                <button type="button" class="btn btn-secondary" id="waitlistImportCheck" onclick="previewWaitlistImport()">Revisar</button>
+                <button type="button" class="btn btn-primary" id="waitlistImportConfirm" onclick="confirmWaitlistImport()" hidden>Añadir a la lista</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="waitlistPersonModal" class="modal-overlay" aria-hidden="true">
+        <div class="modal modal-medium" role="dialog" aria-modal="true" aria-labelledby="waitlistPersonTitle">
+            <div class="modal-header">
+                <h3 class="modal-title" id="waitlistPersonTitle">Seguimiento</h3>
+                <button class="modal-close" onclick="closeWaitlistModal('waitlistPersonModal')" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <dl class="waitlist-person-data" id="waitlistPersonData"></dl>
+                <form id="waitlistPersonForm">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="waitlistPersonPhone">Teléfono</label>
+                            <input type="text" id="waitlistPersonPhone" maxlength="50">
+                        </div>
+                        <div class="form-group">
+                            <label for="waitlistPersonEmail">Email</label>
+                            <input type="email" id="waitlistPersonEmail" maxlength="150">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="waitlistPersonState">Estado</label>
+                        <select id="waitlistPersonState"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="waitlistPersonComment">Añadir comentario</label>
+                        <textarea id="waitlistPersonComment" rows="3" placeholder="Ejemplo: Se ha llamado y no contesta"></textarea>
+                    </div>
+                </form>
+                <h4 class="waitlist-history-title">Historial</h4>
+                <ul class="waitlist-history" id="waitlistPersonHistory"></ul>
+            </div>
+            <div class="modal-footer waitlist-person-footer">
+                <button type="button" class="btn btn-secondary waitlist-danger" onclick="removeWaitlistPerson()">Quitar de la lista</button>
+                <span class="waitlist-footer-spacer"></span>
+                <button type="button" class="btn btn-secondary" onclick="openWaitlistAssign(Waitlist.personId)">Asignar plaza</button>
+                <button type="submit" form="waitlistPersonForm" class="btn btn-primary">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="waitlistAssignModal" class="modal-overlay" aria-hidden="true">
+        <div class="modal modal-medium" role="dialog" aria-modal="true" aria-labelledby="waitlistAssignTitle">
+            <div class="modal-header">
+                <h3 class="modal-title" id="waitlistAssignTitle">Asignar plaza</h3>
+                <button class="modal-close" onclick="closeWaitlistModal('waitlistAssignModal')" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="form-hint" id="waitlistAssignIntro"></p>
+                <div class="waitlist-activity-picker" id="waitlistAssignActivities"></div>
+                <div class="form-group">
+                    <label for="waitlistAssignComment">Comentario (opcional)</label>
+                    <textarea id="waitlistAssignComment" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeWaitlistModal('waitlistAssignModal')">Cancelar</button>
+                <button type="button" class="btn btn-primary" id="waitlistAssignSubmit" onclick="submitWaitlistAssign()">Inscribir</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // Pasar info de rol al JS
         window.AdminRole = '<?= $admin_info['role'] ?>';
@@ -263,5 +412,6 @@ try {
     </script>
     <?= editionContextHtml($centro_id, $editionId, '../') ?>
     <script src="assets/js/center.js?v=<?= filemtime(__DIR__ . '/assets/js/center.js') ?>"></script>
+    <script src="assets/js/waitlist.js?v=<?= filemtime(__DIR__ . '/assets/js/waitlist.js') ?>"></script>
 </body>
 </html>

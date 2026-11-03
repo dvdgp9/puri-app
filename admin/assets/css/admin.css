@@ -2881,3 +2881,57 @@ body {
 .roster-preview-names p { margin: 6px 0 0; color: #566579; font-size: 12px; }
 .roster-preview-confirm[hidden] { display: none; }
 @media (max-width: 600px) { .roster-preview-counts { grid-template-columns: 1fr; } .roster-preview-modal .modal-footer { flex-wrap: wrap; } .roster-mode-options + .csv-section .csv-actions > * { width: 100%; } }
+
+/* Listas de espera */
+.modal.waitlist-modal { max-width: 1320px; }
+.waitlist-modal .modal-body { padding-top: 16px; }
+.waitlist-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.waitlist-toolbar select { flex: 1 1 260px; min-width: 0; max-width: 420px; }
+.waitlist-toolbar .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.waitlist-danger { color: #b42318; }
+.waitlist-danger:hover { background: #fef2f2; border-color: #f3c5c0; }
+.waitlist-activities { margin: 12px 0 0; color: #46566a; font-size: 13px; line-height: 2; }
+.waitlist-chip { display: inline-block; padding: 2px 9px; border-radius: 20px; background: #dff2f6; color: #126578; font-size: 12px; font-weight: 500; line-height: 1.6; }
+.waitlist-chip.is-ended { background: #f1f5f9; color: #64748b; }
+.waitlist-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; }
+.waitlist-filter { padding: 6px 12px; border: 1px solid #dbe2ea; border-radius: 20px; background: #fff; color: #46566a; font: inherit; font-size: 13px; cursor: pointer; }
+.waitlist-filter span { margin-left: 4px; color: #8a97a8; font-weight: 600; }
+.waitlist-filter.active { border-color: var(--color-primary); background: #f2fafc; color: #126578; }
+.modal-body input.waitlist-search { margin-bottom: 12px; }
+.waitlist-table th, .waitlist-table td { padding: 10px 12px; font-size: 13px; vertical-align: top; }
+.waitlist-row { cursor: pointer; }
+.waitlist-row.state-asignada td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
+.waitlist-row.state-no_interesa { color: #8a97a8; }
+.waitlist-row.state-no_interesa td:first-child { box-shadow: inset 3px 0 0 #cbd5e1; }
+.waitlist-nowrap { white-space: nowrap; }
+.waitlist-contact a { display: block; color: #126578; white-space: nowrap; }
+.modal-body select.waitlist-state-select { width: auto; min-width: 150px; padding: 5px 8px; font-size: 13px; }
+.waitlist-places { margin-top: 4px; color: #166534; font-size: 12px; }
+.waitlist-name { min-width: 150px; }
+.waitlist-last-comment { min-width: 200px; max-width: 280px; white-space: pre-line; }
+.waitlist-last-comment small, .waitlist-history small { display: block; margin-top: 3px; color: #8a97a8; font-size: 11px; }
+.waitlist-muted { color: #8a97a8; }
+.waitlist-activity-picker { max-height: 340px; overflow-y: auto; padding-right: 4px; }
+.waitlist-activity-group { margin: 0 0 12px; padding: 0; border: 0; }
+.waitlist-activity-group legend { margin-bottom: 6px; color: #46566a; font-size: 12px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.modal-body label.waitlist-activity-option { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; margin: 0 0 6px; padding: 9px 12px; border: 1px solid #dbe2ea; border-radius: 8px; font-weight: 500; cursor: pointer; }
+.modal-body label.waitlist-activity-option:has(input:checked) { border-color: var(--color-primary); background: #f2fafc; }
+.waitlist-activity-option input { margin-top: 3px; }
+.waitlist-activity-option small { display: block; margin-top: 2px; color: #566579; font-size: 12px; font-weight: 400; }
+.waitlist-activity-option em { margin-left: 4px; color: #8a97a8; font-size: 11px; font-style: normal; }
+.waitlist-activity-option .waitlist-warning-text { color: #a44e12; font-weight: 500; }
+#waitlistFormWarning[hidden], .waitlist-import-preview[hidden], #waitlistImportModal .btn[hidden] { display: none; }
+.modal-body textarea.waitlist-import-text { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre; }
+.waitlist-import-preview { margin-top: 16px; }
+.waitlist-import-warnings { margin-top: 13px; }
+.waitlist-import-warnings ul { max-height: 150px; margin: 6px 0 0; padding-left: 18px; overflow-y: auto; font-size: 13px; line-height: 1.5; }
+.waitlist-person-data { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0 0 18px; padding: 12px 14px; border-radius: 8px; background: #f8fafc; }
+.waitlist-person-data dt { color: #8a97a8; font-size: 11px; letter-spacing: .4px; text-transform: uppercase; }
+.waitlist-person-data dd { margin: 2px 0 0; color: #182333; font-size: 14px; }
+#waitlistPersonForm .form-row .form-group { flex: 1 1 200px; }
+.waitlist-history-title { margin: 4px 0 8px; font-size: 14px; }
+.waitlist-history { max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.waitlist-history li { padding: 9px 0; border-top: 1px solid #e2e8f0; font-size: 13px; }
+.waitlist-history p { margin: 0; white-space: pre-line; }
+.waitlist-person-footer .waitlist-footer-spacer { flex: 1; }
+@media (max-width: 600px) { .waitlist-person-data { grid-template-columns: 1fr; } .waitlist-person-footer { flex-wrap: wrap; } .waitlist-toolbar select { max-width: none; } }
