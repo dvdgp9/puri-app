@@ -104,6 +104,11 @@ $pdo = new PDO('sqlite::memory:');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->exec('CREATE TABLE inscritos (id INTEGER PRIMARY KEY AUTOINCREMENT, actividad_id INT, nombre TEXT, apellidos TEXT, activo INT, alta_at TEXT, baja_at TEXT)');
 $pdo->exec('CREATE TABLE inscrito_vigencias (id INTEGER PRIMARY KEY AUTOINCREMENT, inscrito_id INT, inicio TEXT, fin TEXT)');
+// Solo los centros activados por un superadmin tienen listas de espera.
+$pdo->exec('CREATE TABLE centros (id INTEGER PRIMARY KEY, nombre TEXT, listas_espera_activas INT NOT NULL DEFAULT 0)');
+$pdo->exec("INSERT INTO centros (id, nombre, listas_espera_activas) VALUES (1, 'Mallorca', 1), (2, 'Otro', 0)");
+check(waitlistCenterEnabled($pdo, 1) && !waitlistCenterEnabled($pdo, 2) && !waitlistCenterEnabled($pdo, 99), 'Las listas de espera solo existen en los centros activados.');
+
 $first = rosterEnsureActive($pdo, 7, $lucia['nombre'], $lucia['apellidos'], '2026-11-03');
 $again = rosterEnsureActive($pdo, 7, 'lucía', 'garcía lópez', '2026-11-04');
 check($first['accion'] === 'nuevo' && $again['accion'] === 'mantenido' && $again['id'] === $first['id'], 'No debe inscribirse dos veces en la misma actividad.');

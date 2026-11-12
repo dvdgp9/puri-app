@@ -321,6 +321,14 @@ function waitlistCanAccessCenter(PDO $pdo, array $admin, int $centerId): bool
     return (bool) $stmt->fetchColumn();
 }
 
+/** Las listas de espera solo existen en los centros que las tienen activadas (un superadmin lo decide). */
+function waitlistCenterEnabled(PDO $pdo, int $centerId): bool
+{
+    $stmt = $pdo->prepare('SELECT listas_espera_activas FROM centros WHERE id = ?');
+    $stmt->execute([$centerId]);
+    return (int) $stmt->fetchColumn() === 1;
+}
+
 /** Actividades vigentes del centro, para elegir a cuáles se aplica una lista. */
 function waitlistCenterActivities(PDO $pdo, int $centerId): array
 {

@@ -45,6 +45,7 @@ function waitlistRequireCenter(PDO $pdo, array $admin, int $centerId): void
 {
     if ($centerId <= 0) waitlistFail(400, 'Centro inválido.');
     if (!waitlistCanAccessCenter($pdo, $admin, $centerId)) waitlistFail(403, 'No autorizado para este centro.');
+    if (!waitlistCenterEnabled($pdo, $centerId)) waitlistFail(403, 'Las listas de espera no están activadas en este centro.');
 }
 
 function waitlistRequireList(PDO $pdo, array $admin, int $listId): array

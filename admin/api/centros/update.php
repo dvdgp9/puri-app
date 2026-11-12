@@ -64,8 +64,21 @@ try {
         exit;
     }
 
+    // Activar las listas de espera es cosa de superadmins. Se comprueba antes de guardar nada.
+    $changesWaitlists = array_key_exists('listas_espera_activas', $input);
+    if ($changesWaitlists && $admin['role'] !== 'superadmin') {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Solo un superadmin puede activar o desactivar las listas de espera']);
+        exit;
+    }
+
     $stmt = $pdo->prepare('UPDATE centros SET nombre = ?, direccion = ? WHERE id = ?');
     $stmt->execute([$nombre, $direccion, $id]);
+
+    if ($changesWaitlists) {
+        $stmt = $pdo->prepare('UPDATE centros SET listas_espera_activas = ? WHERE id = ?');
+        $stmt->execute([empty($input['listas_espera_activas']) ? 0 : 1, $id]);
+    }
 
     // Actualizar contraseña si se proporciona
     if ($password !== '') {

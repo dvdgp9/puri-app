@@ -19,7 +19,7 @@ try {
     $admin_info = getAdminInfo();
     
     // Query base para obtener datos del centro
-    $query = "SELECT id, nombre, direccion FROM centros WHERE id = ?";
+    $query = "SELECT id, nombre, direccion, listas_espera_activas FROM centros WHERE id = ?";
     $params = [$centro_id];
     
     // Si no es superadmin, verificar asignación
@@ -129,7 +129,9 @@ try {
                 </p>
             </div>
             <div class="center-header-right">
+                <?php if ((int) $centro['listas_espera_activas'] === 1): ?>
                 <button type="button" class="btn btn-secondary" onclick="openWaitlists()">Listas de espera</button>
+                <?php endif; ?>
                 <a class="btn btn-secondary" href="dashboard.php?importar_programa=1&amp;centro_id=<?= (int) $centro_id ?>">Cargar datos</a>
                 <button onclick="editCenter(<?= $centro['id'] ?>)" class="btn btn-primary">
                     <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 16 16">
@@ -241,6 +243,12 @@ try {
                         <input type="text" id="editCenterAddress" name="direccion" class="form-input">
                         <div class="form-error" id="editCenterAddress-error"></div>
                     </div>
+                    <?php if ($admin_info['role'] === 'superadmin'): ?>
+                    <div class="form-group">
+                        <label class="checkbox-inline"><input type="checkbox" id="editCenterWaitlists" <?= (int) $centro['listas_espera_activas'] === 1 ? 'checked' : '' ?>> Listas de espera activadas</label>
+                        <p class="form-hint">Solo los centros activados ven el botón «Listas de espera». Lo cambian los superadmins.</p>
+                    </div>
+                    <?php endif; ?>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" onclick="closeEditCenterModal()">Cancelar</button>

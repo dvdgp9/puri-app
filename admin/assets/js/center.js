@@ -443,14 +443,23 @@ async function handleEditCenterSubmit(e) {
     }
     const btn = document.getElementById('saveEditCenterBtn');
     if (btn) { btn.classList.add('loading'); btn.disabled = true; }
+    // La casilla de listas de espera solo existe para superadmins.
+    const waitlistBox = document.getElementById('editCenterWaitlists');
+    const payload = { id, nombre, direccion };
+    if (waitlistBox) payload.listas_espera_activas = waitlistBox.checked;
     try {
         const resp = await fetch('api/centros/update.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, nombre, direccion })
+            body: JSON.stringify(payload)
         });
         const result = await resp.json();
         if (resp.ok && result.success) {
+            // Activar o desactivar las listas cambia los botones de la cabecera: se recarga.
+            if (waitlistBox && waitlistBox.checked !== waitlistBox.defaultChecked) {
+                window.location.reload();
+                return;
+            }
             // actualizar cabecera
             const title = document.querySelector('.center-title');
             const address = document.querySelector('.center-address');
