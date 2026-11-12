@@ -269,25 +269,37 @@ try {
                     <select id="waitlistSelect" class="form-input" aria-label="Lista de espera"></select>
                     <button type="button" class="btn btn-primary btn-sm" onclick="openWaitlistForm()">+ Nueva lista</button>
                     <button type="button" class="btn btn-secondary btn-sm" data-needs-list onclick="openWaitlistForm(Waitlist.listId)">Editar / mover</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-needs-list onclick="openWaitlistImport()">Pegar listado</button>
-                    <button type="button" class="btn btn-secondary btn-sm waitlist-danger" data-needs-list onclick="deleteWaitlist()">Eliminar</button>
+                    <button type="button" class="btn btn-secondary btn-sm waitlist-danger" data-needs-list onclick="deleteWaitlist()">Eliminar lista</button>
                 </div>
                 <p class="waitlist-activities" id="waitlistActivities"></p>
+                <div class="waitlist-people-actions">
+                    <button type="button" class="btn btn-primary btn-sm" data-needs-list onclick="openWaitlistPerson()">+ Añadir persona</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-needs-list onclick="openWaitlistImport()">Cargar personas</button>
+                </div>
                 <div class="waitlist-filters" id="waitlistFilters" role="group" aria-label="Filtrar por estado"></div>
-                <input type="search" id="waitlistSearch" class="form-input waitlist-search" placeholder="Buscar por nombre, tutor, piscina o teléfono...">
+                <input type="search" id="waitlistSearch" class="form-input waitlist-search" placeholder="Buscar por nombre, tutor, instalación o teléfono...">
                 <div class="table-container">
                     <table class="data-table waitlist-table">
+                        <colgroup>
+                            <col class="waitlist-col-order">
+                            <col class="waitlist-col-stamp">
+                            <col class="waitlist-col-name">
+                            <col class="waitlist-col-installation">
+                            <col class="waitlist-col-contact">
+                            <col class="waitlist-col-state">
+                            <col class="waitlist-col-comment">
+                            <col class="waitlist-col-actions">
+                        </colgroup>
                         <thead>
                             <tr>
                                 <th>Nº</th>
-                                <th>Solicitud</th>
+                                <th>Fecha y hora de inscripción</th>
                                 <th>Nombre</th>
-                                <th>F. nacimiento</th>
-                                <th>Padre/madre/tutor</th>
-                                <th>Piscina</th>
+                                <th>Instalación</th>
                                 <th>Contacto</th>
                                 <th>Estado</th>
                                 <th>Último comentario</th>
+                                <th><span class="sr-only">Acciones</span></th>
                             </tr>
                         </thead>
                         <tbody id="waitlistRows"></tbody>
@@ -326,19 +338,53 @@ try {
     </div>
 
     <div id="waitlistImportModal" class="modal-overlay" aria-hidden="true">
-        <div class="modal modal-large" role="dialog" aria-modal="true" aria-labelledby="waitlistImportTitle">
+        <div class="modal modal-xlarge waitlist-import-modal" role="dialog" aria-modal="true" aria-labelledby="waitlistImportTitle">
             <div class="modal-header">
-                <h3 class="modal-title" id="waitlistImportTitle">Pegar listado</h3>
+                <h3 class="modal-title" id="waitlistImportTitle">Cargar personas</h3>
                 <button class="modal-close" onclick="closeWaitlistModal('waitlistImportModal')" aria-label="Cerrar modal">&times;</button>
             </div>
             <div class="modal-body">
-                <p class="form-hint">Copia las filas de la hoja de respuestas del formulario <strong>incluida la fila de cabecera</strong> y pégalas aquí. Se reconocen las columnas Marca temporal, Nombre, Apellidos, Fecha de nacimiento, Nombre padre/madre/tutor, Piscina, Teléfono y Email. Puedes volver a pegar la hoja entera: las solicitudes que ya están no se repiten.</p>
-                <textarea id="waitlistImportText" rows="10" class="waitlist-import-text" placeholder="Marca temporal&#9;Nombre&#9;Apellidos&#9;..."></textarea>
+                <p class="form-hint">Carga la hoja de respuestas del formulario o escribe las personas en la tabla. Se reconocen las columnas Fecha y hora de inscripción (o Marca temporal), Nombre, Apellidos, Fecha de nacimiento, Padre/madre/tutor, Instalación (o Piscina), Teléfono y Email. Ninguna es obligatoria, pero cada fila necesita al menos nombre, apellidos, teléfono o email. Si vuelves a cargar la hoja entera, las solicitudes que ya están no se repiten.</p>
+                <div class="waitlist-import-actions">
+                    <label class="btn btn-secondary file-upload-btn">Seleccionar Excel o CSV
+                        <input type="file" id="waitlistImportFile" accept=".xlsx,.csv" hidden>
+                    </label>
+                    <span id="waitlistImportFileStatus" role="status"></span>
+                    <select id="waitlistImportSheet" class="form-input" aria-label="Hoja del listado" hidden></select>
+                </div>
+                <details class="waitlist-import-manual" id="waitlistImportManual">
+                    <summary>Pegar o corregir datos manualmente</summary>
+                    <p class="form-hint">Puedes escribir en cualquier celda o pegar filas copiadas de Excel o de Google Sheets (con o sin la fila de cabecera). Fechas como 03/11/2026 9:05.</p>
+                    <div class="table-wrapper bulk-table-wrapper waitlist-import-table-wrapper">
+                        <table class="editable-table" id="waitlistImportTable">
+                            <thead>
+                                <tr>
+                                    <th>Fecha y hora de inscripción</th>
+                                    <th>Nombre</th>
+                                    <th>Apellidos</th>
+                                    <th>F. nacimiento</th>
+                                    <th>Padre/madre/tutor</th>
+                                    <th>Instalación</th>
+                                    <th>Teléfono</th>
+                                    <th>Email</th>
+                                    <th><span class="sr-only">Quitar fila</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="waitlistImportBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="waitlist-import-table-actions">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="addWaitlistImportRow()">+ Añadir fila</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="clearWaitlistImportTable()">Limpiar tabla</button>
+                        <span id="waitlistImportRowCount">0 filas con datos</span>
+                    </div>
+                </details>
+                <div class="form-error" id="waitlistImportError" role="alert"></div>
                 <div id="waitlistImportPreview" class="waitlist-import-preview" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" onclick="closeWaitlistModal('waitlistImportModal')">Cancelar</button>
-                <button type="button" class="btn btn-secondary" id="waitlistImportCheck" onclick="previewWaitlistImport()">Revisar</button>
+                <button type="button" class="btn btn-primary" id="waitlistImportCheck" onclick="previewWaitlistImport()">Revisar</button>
                 <button type="button" class="btn btn-primary" id="waitlistImportConfirm" onclick="confirmWaitlistImport()" hidden>Añadir a la lista</button>
             </div>
         </div>
@@ -347,12 +393,43 @@ try {
     <div id="waitlistPersonModal" class="modal-overlay" aria-hidden="true">
         <div class="modal modal-medium" role="dialog" aria-modal="true" aria-labelledby="waitlistPersonTitle">
             <div class="modal-header">
-                <h3 class="modal-title" id="waitlistPersonTitle">Seguimiento</h3>
+                <h3 class="modal-title" id="waitlistPersonTitle">Añadir persona</h3>
                 <button class="modal-close" onclick="closeWaitlistModal('waitlistPersonModal')" aria-label="Cerrar modal">&times;</button>
             </div>
             <div class="modal-body">
-                <dl class="waitlist-person-data" id="waitlistPersonData"></dl>
+                <p class="waitlist-person-places" id="waitlistPersonPlaces" hidden></p>
                 <form id="waitlistPersonForm">
+                    <p class="form-hint">Ningún dato es obligatorio, pero rellena al menos el nombre, los apellidos, el teléfono o el email.</p>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="waitlistPersonStamp">Fecha y hora de inscripción</label>
+                            <input type="datetime-local" id="waitlistPersonStamp" step="1">
+                        </div>
+                        <div class="form-group">
+                            <label for="waitlistPersonBirth">Fecha de nacimiento</label>
+                            <input type="date" id="waitlistPersonBirth">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="waitlistPersonName">Nombre</label>
+                            <input type="text" id="waitlistPersonName" maxlength="100">
+                        </div>
+                        <div class="form-group">
+                            <label for="waitlistPersonSurname">Apellidos</label>
+                            <input type="text" id="waitlistPersonSurname" maxlength="150">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="waitlistPersonTutor">Padre/madre/tutor</label>
+                            <input type="text" id="waitlistPersonTutor" maxlength="200">
+                        </div>
+                        <div class="form-group">
+                            <label for="waitlistPersonInstallation">Instalación</label>
+                            <input type="text" id="waitlistPersonInstallation" maxlength="150">
+                        </div>
+                    </div>
                     <div class="form-row">
                         <div class="form-group">
                             <label for="waitlistPersonPhone">Teléfono</label>
@@ -372,14 +449,16 @@ try {
                         <textarea id="waitlistPersonComment" rows="3" placeholder="Ejemplo: Se ha llamado y no contesta"></textarea>
                     </div>
                 </form>
-                <h4 class="waitlist-history-title">Historial</h4>
-                <ul class="waitlist-history" id="waitlistPersonHistory"></ul>
+                <div id="waitlistPersonHistoryBlock">
+                    <h4 class="waitlist-history-title">Historial</h4>
+                    <ul class="waitlist-history" id="waitlistPersonHistory"></ul>
+                </div>
             </div>
             <div class="modal-footer waitlist-person-footer">
-                <button type="button" class="btn btn-secondary waitlist-danger" onclick="removeWaitlistPerson()">Quitar de la lista</button>
+                <button type="button" class="btn btn-secondary waitlist-danger" data-existing-person onclick="removeWaitlistPerson()">Quitar de la lista</button>
                 <span class="waitlist-footer-spacer"></span>
-                <button type="button" class="btn btn-secondary" onclick="openWaitlistAssign(Waitlist.personId)">Asignar plaza</button>
-                <button type="submit" form="waitlistPersonForm" class="btn btn-primary">Guardar</button>
+                <button type="button" class="btn btn-secondary" data-existing-person onclick="openWaitlistAssign(Waitlist.personId)">Asignar plaza</button>
+                <button type="submit" form="waitlistPersonForm" class="btn btn-primary" id="waitlistPersonSubmit">Guardar</button>
             </div>
         </div>
     </div>

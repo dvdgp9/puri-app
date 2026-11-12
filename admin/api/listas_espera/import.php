@@ -8,9 +8,18 @@ require_once __DIR__ . '/_bootstrap.php';
 waitlistRun($pdo, 'Error importando lista de espera', function () use ($pdo, $admin_info) {
     $input = waitlistReadJson();
     $list = waitlistRequireList($pdo, $admin_info, (int) ($input['lista_id'] ?? 0));
-    $parsed = waitlistParsePaste((string) ($input['texto'] ?? ''));
+    // La tabla de «Cargar personas» manda las filas ya separadas por campo; el texto pegado sigue valiendo.
+    if (isset($input['filas']) && is_array($input['filas'])) {
+        if (count($input['filas']) > 5000) waitlistFail(400, 'Como máximo 5.000 filas por carga.');
+        $records = [];
+        foreach (array_values($input['filas']) as $index => $row) $records[$index + 1] = is_array($row) ? $row : [];
+        $parsed = waitlistParseRecords($records);
+        if (!$parsed['personas'] && !$parsed['avisos']) waitlistFail(400, 'La tabla está vacía: carga un Excel o escribe las personas.');
+    } else {
+        $parsed = waitlistParsePaste((string) ($input['texto'] ?? ''));
+    }
 
-    $stmt = $pdo->prepare('SELECT nombre, apellidos, marca_temporal FROM lista_espera_personas WHERE lista_id = ?');
+    $stmt = $pdo->prepare('SELECT nombre, apellidos, marca_temporal, telefono, email FROM lista_espera_personas WHERE lista_id = ?');
     $stmt->execute([$list['id']]);
     $seen = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $seen[waitlistPersonKey($row)] = true;
@@ -28,8 +37,8 @@ waitlistRun($pdo, 'Error importando lista de espera', function () use ($pdo, $ad
         'nuevas' => count($new),
         'duplicadas' => $duplicates,
         'avisos' => $parsed['avisos'],
-        'columnas' => $parsed['columnas'],
-        'muestra' => array_map(static fn($p) => trim($p['nombre'] . ' ' . $p['apellidos']), array_slice($new, 0, 8)),
+        'columnas' => $parsed['columnas'] ?? [],
+        'muestra' => array_map(static fn($p) => trim($p['nombre'] . ' ' . $p['apellidos']) ?: ($p['telefono'] ?? $p['email'] ?? 'Sin nombre'), array_slice($new, 0, 8)),
     ];
     if (empty($input['confirmar'])) return ['vista_previa' => $summary];
 

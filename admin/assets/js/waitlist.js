@@ -12,7 +12,7 @@ const Waitlist = {
     states: {},
     filter: 'todos',
     personId: null,
-    importText: ''
+    importRows: []
 };
 
 const WAITLIST_API = 'api/listas_espera/';
@@ -105,10 +105,10 @@ async function loadWaitlistPeople() {
     if (!Waitlist.listId) {
         Waitlist.people = [];
         renderWaitlistFilters();
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">Crea una lista y elige las actividades a las que aplica.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${WAITLIST_COLUMNS}" class="empty-cell">Crea una lista y elige las actividades a las que aplica.</td></tr>`;
         return;
     }
-    tbody.innerHTML = `<tr><td colspan="9" class="loading-cell">Cargando...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${WAITLIST_COLUMNS}" class="loading-cell">Cargando...</td></tr>`;
     try {
         const data = await waitlistRequest(`detail.php?lista_id=${Waitlist.listId}`);
         Waitlist.people = data.personas || [];
@@ -116,7 +116,7 @@ async function loadWaitlistPeople() {
         renderWaitlistFilters();
         renderWaitlistRows();
     } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="9" class="error-cell">${escapeHtml(error.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${WAITLIST_COLUMNS}" class="error-cell">${escapeHtml(error.message)}</td></tr>`;
     }
 }
 
@@ -145,33 +145,53 @@ function renderWaitlistRows() {
         return [p.nombre, p.apellidos, p.tutor, p.piscina, p.telefono, p.email].some(v => (v || '').toLowerCase().includes(term));
     });
     if (!Waitlist.people.length) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">La lista está vacía. Usa «Pegar listado» para cargar las solicitudes del formulario.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${WAITLIST_COLUMNS}" class="empty-cell">La lista está vacía. Usa «+ Añadir persona» o «Cargar personas» para meter las solicitudes.</td></tr>`;
         return;
     }
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">Nadie coincide con el filtro.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${WAITLIST_COLUMNS}" class="empty-cell">Nadie coincide con el filtro.</td></tr>`;
         return;
     }
     tbody.innerHTML = rows.map(p => {
         const last = p.comentarios[0];
         const stateOptions = Object.entries(Waitlist.states).map(([value, label]) => `<option value="${value}" ${p.estado === value ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
         const places = p.plazas.length ? `<div class="waitlist-places">${p.plazas.map(pl => escapeHtml(pl.etiqueta)).join(', ')}</div>` : '';
+        // Nacimiento y tutor van bajo el nombre para que la tabla quepa sin desplazar.
+        const details = [
+            p.fecha_nacimiento ? formatWaitlistBirth(p.fecha_nacimiento) : '',
+            p.tutor ? `Tutor: ${escapeHtml(p.tutor)}` : ''
+        ].filter(Boolean).map(text => `<small>${text}</small>`).join('');
+        const [stampDate, stampTime] = formatWaitlistDate(p.marca_temporal, true).split(' ');
         return `
             <tr class="waitlist-row state-${p.estado}" onclick="openWaitlistPerson(${p.id})">
-                <td>${p.orden}</td>
-                <td class="waitlist-nowrap">${formatWaitlistDate(p.marca_temporal, true)}</td>
-                <td class="waitlist-name"><strong>${escapeHtml(p.nombre)} ${escapeHtml(p.apellidos)}</strong></td>
-                <td class="waitlist-nowrap">${formatWaitlistBirth(p.fecha_nacimiento)}</td>
-                <td>${escapeHtml(p.tutor || '—')}</td>
-                <td>${escapeHtml(p.piscina || '—')}</td>
-                <td class="waitlist-contact">${p.telefono ? `<a href="tel:${waitlistAttr(p.telefono.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">${escapeHtml(p.telefono)}</a>` : ''}${p.email ? `<a href="mailto:${waitlistAttr(p.email)}" onclick="event.stopPropagation()">${escapeHtml(p.email)}</a>` : ''}${!p.telefono && !p.email ? '—' : ''}</td>
-                <td onclick="event.stopPropagation()">
-                    <select class="waitlist-state-select" aria-label="Estado de ${waitlistAttr(p.nombre)}" onchange="changeWaitlistState(${p.id}, this)">${stateOptions}</select>
+                <td class="waitlist-order" data-label="Nº">${p.orden}</td>
+                <td class="waitlist-stamp" data-label="Inscripción">${stampDate}${stampTime ? `<small>${stampTime}</small>` : ''}</td>
+                <td class="waitlist-name" data-label="Persona"><strong>${waitlistNameHtml(p)}</strong>${details}</td>
+                <td class="waitlist-installation" data-label="Instalación">${escapeHtml(p.piscina || '—')}</td>
+                <td class="waitlist-contact" data-label="Contacto">${p.telefono ? `<a href="tel:${waitlistAttr(p.telefono.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">${escapeHtml(p.telefono)}</a>` : ''}${p.email ? `<a href="mailto:${waitlistAttr(p.email)}" onclick="event.stopPropagation()">${escapeHtml(p.email)}</a>` : ''}${!p.telefono && !p.email ? '—' : ''}</td>
+                <td class="waitlist-state" data-label="Estado" onclick="event.stopPropagation()">
+                    <select class="waitlist-state-select" aria-label="Estado de ${waitlistAttr(waitlistDisplayName(p) || 'esta persona')}" onchange="changeWaitlistState(${p.id}, this)">${stateOptions}</select>
                     ${places}
                 </td>
-                <td class="waitlist-last-comment">${last ? `${escapeHtml(last.texto)}<small>${escapeHtml(last.autor || '')} · ${formatWaitlistDate(last.created_at, true)}</small>` : '<span class="waitlist-muted">Sin comentarios</span>'}</td>
+                <td class="waitlist-last-comment" data-label="Último comentario">${last ? `<span class="waitlist-comment-text" title="${waitlistAttr(last.texto)}">${escapeHtml(last.texto)}</span><small>${escapeHtml(last.autor || '')} · ${formatWaitlistDate(last.created_at, true)}</small>` : '<span class="waitlist-muted">Sin comentarios</span>'}</td>
+                <td class="waitlist-actions" onclick="event.stopPropagation()">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="openWaitlistPerson(${p.id})">Editar</button>
+                    <button type="button" class="btn btn-secondary btn-sm waitlist-danger" onclick="removeWaitlistPerson(${p.id})">Eliminar</button>
+                </td>
             </tr>`;
     }).join('');
+}
+
+const WAITLIST_COLUMNS = 8;
+
+/** Nombre para mostrar: ningún dato es obligatorio, así que puede no haber nombre. */
+function waitlistDisplayName(p) {
+    return `${p.nombre || ''} ${p.apellidos || ''}`.trim();
+}
+
+function waitlistNameHtml(p) {
+    const name = waitlistDisplayName(p);
+    return name ? escapeHtml(name) : '<span class="waitlist-muted">Sin nombre</span>';
 }
 
 function formatWaitlistDate(value, withTime) {
@@ -310,13 +330,93 @@ async function deleteWaitlist() {
     }
 }
 
-/* Pegar listado */
+/* Cargar personas: Excel/CSV o tabla editable, como «Cargar datos» del escritorio */
+
+/** Columnas de la tabla, en orden: campo y texto de ayuda. */
+const WAITLIST_IMPORT_COLUMNS = [
+    ['marca_temporal', 'dd/mm/aaaa hh:mm'],
+    ['nombre', 'Nombre'],
+    ['apellidos', 'Apellidos'],
+    ['fecha_nacimiento', 'dd/mm/aaaa'],
+    ['tutor', 'Opcional'],
+    ['piscina', 'Pabellón, piscina...'],
+    ['telefono', 'Opcional'],
+    ['email', 'Opcional']
+];
+
+/** Mismas cabeceras que reconoce el servidor (includes/listas_espera.php), en el mismo orden. */
+const WAITLIST_HEADER_PATTERNS = [
+    ['marca_temporal', /marca temporal|timestamp|fecha (y hora )?de (envio|solicitud|inscripcion)/],
+    ['fecha_nacimiento', /nacimiento/],
+    ['telefono', /telefono|movil|tlf|telf/],
+    ['email', /e-?mail|correo/],
+    ['tutor', /padre|madre|tutor/],
+    ['piscina', /piscina|instalacion/],
+    ['apellidos', /apellido/],
+    ['nombre', /nombre/]
+];
+
+function waitlistHeaderField(header) {
+    const h = String(header || '').toLowerCase().trim().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
+    if (!h) return null;
+    const match = WAITLIST_HEADER_PATTERNS.find(([, pattern]) => pattern.test(h));
+    return match ? match[0] : null;
+}
 
 function openWaitlistImport() {
-    document.getElementById('waitlistImportText').value = '';
-    resetWaitlistImportPreview();
+    document.getElementById('waitlistImportFile').value = '';
+    document.getElementById('waitlistImportFileStatus').textContent = '';
+    document.getElementById('waitlistImportSheet').hidden = true;
+    document.getElementById('waitlistImportError').textContent = '';
+    document.getElementById('waitlistImportManual').open = false;
+    fillWaitlistImportRows([]);
     openWaitlistModalById('waitlistImportModal');
-    setTimeout(() => document.getElementById('waitlistImportText').focus(), 100);
+}
+
+function fillWaitlistImportRows(rows) {
+    const tbody = document.getElementById('waitlistImportBody');
+    tbody.innerHTML = '';
+    rows.forEach(row => addWaitlistImportRow(row, false));
+    // Siempre unas filas vacías para poder escribir a mano.
+    for (let i = rows.length; i < 5; i++) addWaitlistImportRow({}, false);
+    updateWaitlistImportRowCount();
+}
+
+function addWaitlistImportRow(values = {}, focus = true) {
+    const tbody = document.getElementById('waitlistImportBody');
+    const row = document.createElement('tr');
+    row.innerHTML = WAITLIST_IMPORT_COLUMNS.map(([field, placeholder]) =>
+        `<td><input type="text" data-field="${field}" value="${waitlistAttr(values[field] || '')}" placeholder="${waitlistAttr(placeholder)}"></td>`).join('')
+        + '<td><button type="button" class="btn-remove-row" onclick="removeWaitlistImportRow(this)" aria-label="Quitar fila">&times;</button></td>';
+    tbody.appendChild(row);
+    if (focus) {
+        updateWaitlistImportRowCount();
+        row.querySelector('input').focus();
+    }
+}
+
+function removeWaitlistImportRow(button) {
+    button.closest('tr')?.remove();
+    updateWaitlistImportRowCount();
+}
+
+function clearWaitlistImportTable() {
+    document.getElementById('waitlistImportFile').value = '';
+    document.getElementById('waitlistImportFileStatus').textContent = '';
+    fillWaitlistImportRows([]);
+}
+
+/** Con keepEmpty se mandan también las filas vacías, para que «Fila N» de los avisos sea la fila de la tabla. */
+function collectWaitlistImportRows(keepEmpty = false) {
+    return Array.from(document.querySelectorAll('#waitlistImportBody tr'))
+        .map(tr => Object.fromEntries(Array.from(tr.querySelectorAll('input[data-field]')).map(input => [input.dataset.field, input.value.trim()])))
+        .filter(row => keepEmpty || Object.values(row).some(value => value !== ''));
+}
+
+function updateWaitlistImportRowCount() {
+    resetWaitlistImportPreview();
+    const count = collectWaitlistImportRows().length;
+    document.getElementById('waitlistImportRowCount').textContent = `${count} ${count === 1 ? 'fila' : 'filas'} con datos`;
 }
 
 function resetWaitlistImportPreview() {
@@ -325,26 +425,118 @@ function resetWaitlistImportPreview() {
     document.getElementById('waitlistImportCheck').hidden = false;
 }
 
+/** Celdas copiadas de Excel o Sheets: tabuladores y comillas en las celdas con saltos de línea. */
+function waitlistSplitClipboard(text) {
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    text = text.replace(/\r\n?/g, '\n');
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (quoted) {
+            if (char === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+            else if (char === '"') quoted = false;
+            else cell += char;
+        } else if (char === '"' && cell === '') quoted = true;
+        else if (char === '\t') { row.push(cell); cell = ''; }
+        else if (char === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+        else cell += char;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.join('').trim() !== '');
+}
+
+/**
+ * Pegar varias celdas en la tabla: con cabecera se colocan por su nombre; sin
+ * cabecera, en el orden de las columnas a partir de la celda donde se pega.
+ */
+function handleWaitlistImportPaste(event) {
+    const input = event.target.closest('input[data-field]');
+    const text = (event.clipboardData || window.clipboardData)?.getData('text') || '';
+    if (!input || (!text.includes('\t') && !text.includes('\n'))) return;
+    event.preventDefault();
+    const rows = waitlistSplitClipboard(text);
+    if (!rows.length) return;
+
+    const headerMap = rows[0].map(waitlistHeaderField);
+    const hasHeader = headerMap.filter(Boolean).length >= 2;
+    const fields = WAITLIST_IMPORT_COLUMNS.map(([field]) => field);
+    const startColumn = fields.indexOf(input.dataset.field);
+    const records = (hasHeader ? rows.slice(1) : rows).map(cells => {
+        const record = {};
+        cells.forEach((value, index) => {
+            const field = hasHeader ? headerMap[index] : fields[startColumn + index];
+            if (field && record[field] === undefined) record[field] = value.replace(/\s+/g, ' ').trim();
+        });
+        return record;
+    });
+
+    // Se rellenan las filas desde la actual; las que falten se añaden.
+    const tbody = document.getElementById('waitlistImportBody');
+    let tr = input.closest('tr');
+    records.forEach(record => {
+        if (!tr) { addWaitlistImportRow({}, false); tr = tbody.lastElementChild; }
+        Object.entries(record).forEach(([field, value]) => {
+            const cell = tr.querySelector(`input[data-field="${field}"]`);
+            if (cell) cell.value = value;
+        });
+        tr = tr.nextElementSibling;
+    });
+    updateWaitlistImportRowCount();
+}
+
+async function loadWaitlistImportFile(sheet = null) {
+    const file = document.getElementById('waitlistImportFile').files[0];
+    const status = document.getElementById('waitlistImportFileStatus');
+    const error = document.getElementById('waitlistImportError');
+    const choice = document.getElementById('waitlistImportSheet');
+    if (!file) return;
+    if (sheet === null) choice.hidden = true;
+    error.textContent = '';
+    status.textContent = 'Leyendo archivo…';
+    try {
+        const form = new FormData();
+        form.append('lista_id', Waitlist.listId);
+        form.append('archivo', file);
+        if (sheet) form.append('hoja', sheet);
+        const response = await fetch(WAITLIST_API + 'file.php', { method: 'POST', body: form });
+        let result;
+        try { result = await response.json(); } catch (e) { throw new Error('Respuesta inesperada del servidor'); }
+        if (!response.ok || !result.success) throw new Error(result.message || 'No se pudo leer el archivo.');
+        if (result.necesita_hoja) {
+            choice.replaceChildren(new Option('Selecciona la hoja con el listado', ''), ...result.hojas.map(name => new Option(name, name)));
+            choice.hidden = false;
+            status.textContent = file.name;
+            return;
+        }
+        fillWaitlistImportRows(result.rows);
+        document.getElementById('waitlistImportManual').open = true;
+        status.textContent = `${file.name} · ${result.rows.length} ${result.rows.length === 1 ? 'fila' : 'filas'}`;
+    } catch (e) {
+        status.textContent = '';
+        error.textContent = e.message || 'No se pudo leer el archivo.';
+    }
+}
+
 async function previewWaitlistImport() {
-    const texto = document.getElementById('waitlistImportText').value;
-    if (!texto.trim()) return showNotification('Pega primero el listado', 'error');
+    if (!collectWaitlistImportRows().length) return showNotification('Carga un Excel o escribe al menos una persona en la tabla', 'error');
+    const filas = collectWaitlistImportRows(true);
     const box = document.getElementById('waitlistImportPreview');
     try {
-        const { vista_previa: preview } = await waitlistRequest('import.php', { lista_id: Waitlist.listId, texto });
-        Waitlist.importText = texto;
+        const { vista_previa: preview } = await waitlistRequest('import.php', { lista_id: Waitlist.listId, filas });
+        Waitlist.importRows = filas;
         box.hidden = false;
         box.innerHTML = `
             <dl class="roster-preview-counts">
                 <div><dt>Personas nuevas</dt><dd>${preview.nuevas}</dd></div>
                 <div><dt>Ya estaban en la lista</dt><dd>${preview.duplicadas}</dd></div>
             </dl>
-            <p class="roster-preview-consequence">Columnas reconocidas: ${preview.columnas.map(escapeHtml).join(', ')}.</p>
             ${preview.muestra.length ? `<div class="roster-preview-names"><strong>Primeras en entrar</strong><ul>${preview.muestra.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>${preview.nuevas > preview.muestra.length ? `<p>y ${preview.nuevas - preview.muestra.length} más</p>` : ''}</div>` : ''}
             ${preview.avisos.length ? `<div class="roster-preview-warning waitlist-import-warnings"><strong>Revisa:</strong><ul>${preview.avisos.map(a => `<li>Fila ${a.linea}: ${escapeHtml(a.mensaje)}</li>`).join('')}</ul></div>` : ''}`;
         const confirmButton = document.getElementById('waitlistImportConfirm');
         confirmButton.hidden = preview.nuevas === 0;
         confirmButton.textContent = `Añadir ${preview.nuevas} ${preview.nuevas === 1 ? 'persona' : 'personas'}`;
         document.getElementById('waitlistImportCheck').hidden = preview.nuevas > 0;
+        box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (error) {
         box.hidden = false;
         box.innerHTML = `<div class="roster-preview-warning">${escapeHtml(error.message)}</div>`;
@@ -356,7 +548,7 @@ async function confirmWaitlistImport() {
     const button = document.getElementById('waitlistImportConfirm');
     button.disabled = true;
     try {
-        const result = await waitlistRequest('import.php', { lista_id: Waitlist.listId, texto: Waitlist.importText, confirmar: true });
+        const result = await waitlistRequest('import.php', { lista_id: Waitlist.listId, filas: Waitlist.importRows, confirmar: true });
         closeWaitlistModal('waitlistImportModal');
         showNotification(escapeHtml(result.message), 'success');
         await refreshWaitlist();
@@ -369,58 +561,119 @@ async function confirmWaitlistImport() {
 
 /* Seguimiento de una persona */
 
+/* Campos del formulario de persona: id del input → campo de la base de datos. */
+const WAITLIST_PERSON_INPUTS = {
+    waitlistPersonStamp: 'marca_temporal',
+    waitlistPersonBirth: 'fecha_nacimiento',
+    waitlistPersonName: 'nombre',
+    waitlistPersonSurname: 'apellidos',
+    waitlistPersonTutor: 'tutor',
+    waitlistPersonInstallation: 'piscina',
+    waitlistPersonPhone: 'telefono',
+    waitlistPersonEmail: 'email'
+};
+
+/** Fecha y hora actuales en el formato de un <input type="datetime-local">. */
+function waitlistNowLocal() {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+/** Sin personId abre el formulario vacío para añadir a alguien a mano. */
 function openWaitlistPerson(personId) {
-    const p = Waitlist.people.find(person => person.id === personId);
-    if (!p) return;
-    Waitlist.personId = personId;
-    document.getElementById('waitlistPersonTitle').textContent = `${p.orden}. ${p.nombre} ${p.apellidos}`;
-    const field = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
-    document.getElementById('waitlistPersonData').innerHTML = [
-        field('Solicitud', formatWaitlistDate(p.marca_temporal, true)),
-        field('Nacimiento', formatWaitlistBirth(p.fecha_nacimiento)),
-        field('Padre/madre/tutor', escapeHtml(p.tutor || '—')),
-        field('Piscina', escapeHtml(p.piscina || '—')),
-        p.plazas.length ? field('Plaza en', p.plazas.map(pl => escapeHtml(pl.etiqueta)).join(', ')) : ''
-    ].join('');
-    document.getElementById('waitlistPersonPhone').value = p.telefono || '';
-    document.getElementById('waitlistPersonEmail').value = p.email || '';
+    const p = personId ? Waitlist.people.find(person => person.id === personId) : null;
+    if (personId && !p) return;
+    if (!p && !Waitlist.listId) return;
+    Waitlist.personId = p ? p.id : null;
+
+    document.getElementById('waitlistPersonTitle').textContent = p
+        ? `${p.orden}. ${waitlistDisplayName(p) || 'Sin nombre'}`
+        : 'Añadir persona';
+    Object.entries(WAITLIST_PERSON_INPUTS).forEach(([inputId, field]) => {
+        let value = p ? (p[field] || '') : '';
+        if (field === 'marca_temporal') value = p ? value.replace(' ', 'T') : waitlistNowLocal();
+        document.getElementById(inputId).value = value;
+    });
+
+    const places = document.getElementById('waitlistPersonPlaces');
+    places.hidden = !(p && p.plazas.length);
+    places.innerHTML = p && p.plazas.length ? `<strong>Plaza en:</strong> ${p.plazas.map(pl => escapeHtml(pl.etiqueta)).join(', ')}` : '';
+
+    const state = p ? p.estado : 'espera';
     document.getElementById('waitlistPersonState').innerHTML = Object.entries(Waitlist.states)
-        .map(([value, label]) => `<option value="${value}" ${p.estado === value ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+        .map(([value, label]) => `<option value="${value}" ${state === value ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
     document.getElementById('waitlistPersonComment').value = '';
-    document.getElementById('waitlistPersonHistory').innerHTML = p.comentarios.length
+    document.getElementById('waitlistPersonHistoryBlock').hidden = !p;
+    document.getElementById('waitlistPersonHistory').innerHTML = p && p.comentarios.length
         ? p.comentarios.map(c => `<li><p>${escapeHtml(c.texto)}</p><small>${escapeHtml(c.autor || 'Usuario eliminado')} · ${formatWaitlistDate(c.created_at, true)}</small></li>`).join('')
         : '<li class="waitlist-muted">Todavía no hay comentarios.</li>';
+    document.querySelectorAll('#waitlistPersonModal [data-existing-person]').forEach(btn => { btn.hidden = !p; });
+    document.getElementById('waitlistPersonSubmit').textContent = p ? 'Guardar cambios' : 'Añadir a la lista';
     openWaitlistModalById('waitlistPersonModal');
+    setTimeout(() => document.getElementById('waitlistPersonName').focus(), 100);
+}
+
+function waitlistPersonFormData() {
+    const data = {};
+    Object.entries(WAITLIST_PERSON_INPUTS).forEach(([inputId, field]) => {
+        data[field] = document.getElementById(inputId).value.trim();
+    });
+    return data;
 }
 
 async function submitWaitlistPerson(e) {
     e.preventDefault();
-    const p = Waitlist.people.find(person => person.id === Waitlist.personId);
-    if (!p) return;
-    const estado = document.getElementById('waitlistPersonState').value;
-    if (estado === 'asignada' && p.estado !== 'asignada' && !p.plazas.length) {
-        return openWaitlistAssign(p.id, document.getElementById('waitlistPersonComment').value);
+    const datos = waitlistPersonFormData();
+    if (!['nombre', 'apellidos', 'telefono', 'email'].some(field => datos[field])) {
+        return showNotification('Rellena al menos el nombre, los apellidos, el teléfono o el email', 'error');
     }
-    const payload = { persona_id: p.id, comentario: document.getElementById('waitlistPersonComment').value };
-    if (estado !== p.estado) payload.estado = estado;
-    const phone = document.getElementById('waitlistPersonPhone').value.trim();
-    const email = document.getElementById('waitlistPersonEmail').value.trim();
-    if (phone !== (p.telefono || '')) payload.telefono = phone;
-    if (email !== (p.email || '')) payload.email = email;
-    if (Object.keys(payload).length === 2 && !payload.comentario.trim()) return closeWaitlistModal('waitlistPersonModal');
+    const estado = document.getElementById('waitlistPersonState').value;
+    const comentario = document.getElementById('waitlistPersonComment').value;
+    const button = document.getElementById('waitlistPersonSubmit');
+    const p = Waitlist.people.find(person => person.id === Waitlist.personId) || null;
+    button.disabled = true;
     try {
-        await waitlistRequest('person.php', payload);
+        if (!p) {
+            const result = await waitlistRequest('person.php', { accion: 'crear', lista_id: Waitlist.listId, datos, estado, comentario });
+            closeWaitlistModal('waitlistPersonModal');
+            showNotification(escapeHtml(result.message), 'success');
+            await refreshWaitlist();
+            // Asignar plaza implica inscribir: se hace desde su propio diálogo, ya con la persona creada.
+            if (estado === 'asignada') openWaitlistAssign(result.id);
+            return;
+        }
+        const payload = { persona_id: p.id, comentario };
+        const changed = Object.entries(datos).some(([field, value]) => {
+            const current = String(p[field] || '');
+            // El navegador quita los segundos cuando son :00.
+            if (field === 'marca_temporal') return (value.length === 16 ? value + ':00' : value).replace('T', ' ') !== current;
+            return value !== current;
+        });
+        if (changed) payload.datos = datos;
+        const wantsPlace = estado === 'asignada' && p.estado !== 'asignada' && !p.plazas.length;
+        if (estado !== p.estado && !wantsPlace) payload.estado = estado;
+        if (payload.datos || payload.estado || comentario.trim()) {
+            await waitlistRequest('person.php', payload);
+            showNotification('Cambios guardados', 'success');
+        }
+        if (wantsPlace) {
+            await refreshWaitlist();
+            return openWaitlistAssign(p.id);
+        }
         closeWaitlistModal('waitlistPersonModal');
-        showNotification('Cambios guardados', 'success');
         await refreshWaitlist();
     } catch (error) {
         showNotification(escapeHtml(error.message), 'error');
+    } finally {
+        button.disabled = false;
     }
 }
 
-async function removeWaitlistPerson() {
-    const p = Waitlist.people.find(person => person.id === Waitlist.personId);
-    if (!p || !confirm(`¿Quitar a ${p.nombre} ${p.apellidos} de la lista de espera?\n\nSe borra también su historial de comentarios.`)) return;
+/** Desde la ficha (sin parámetro) o desde el botón Eliminar de la fila. */
+async function removeWaitlistPerson(personId) {
+    const p = Waitlist.people.find(person => person.id === (personId ?? Waitlist.personId));
+    if (!p || !confirm(`¿Quitar a ${waitlistDisplayName(p) || 'esta persona'} de la lista de espera?\n\nSe borra también su historial de comentarios. Las inscripciones ya hechas en actividades no se tocan.`)) return;
     try {
         await waitlistRequest('person.php', { persona_id: p.id, accion: 'eliminar' });
         closeWaitlistModal('waitlistPersonModal');
@@ -485,7 +738,13 @@ document.addEventListener('DOMContentLoaded', function() {
         await loadWaitlistPeople();
     });
     document.getElementById('waitlistSearch')?.addEventListener('input', renderWaitlistRows);
-    document.getElementById('waitlistImportText')?.addEventListener('input', resetWaitlistImportPreview);
+    const importBody = document.getElementById('waitlistImportBody');
+    importBody?.addEventListener('input', updateWaitlistImportRowCount);
+    importBody?.addEventListener('paste', handleWaitlistImportPaste);
+    document.getElementById('waitlistImportFile')?.addEventListener('change', () => loadWaitlistImportFile());
+    document.getElementById('waitlistImportSheet')?.addEventListener('change', function() {
+        if (this.value) loadWaitlistImportFile(this.value);
+    });
     document.getElementById('waitlistForm')?.addEventListener('submit', submitWaitlistForm);
     document.getElementById('waitlistPersonForm')?.addEventListener('submit', submitWaitlistPerson);
 });
@@ -494,6 +753,9 @@ window.openWaitlists = openWaitlists;
 window.closeWaitlistModal = closeWaitlistModal;
 window.openWaitlistForm = openWaitlistForm;
 window.openWaitlistImport = openWaitlistImport;
+window.addWaitlistImportRow = addWaitlistImportRow;
+window.removeWaitlistImportRow = removeWaitlistImportRow;
+window.clearWaitlistImportTable = clearWaitlistImportTable;
 window.previewWaitlistImport = previewWaitlistImport;
 window.confirmWaitlistImport = confirmWaitlistImport;
 window.deleteWaitlist = deleteWaitlist;

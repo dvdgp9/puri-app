@@ -4,14 +4,17 @@ require_once __DIR__ . '/roster.php';
 
 const WAITLIST_STATES = ['espera' => 'A la espera / Sin contactar', 'asignada' => 'Plaza asignada', 'no_interesa' => 'No le interesa'];
 
-/** Campos que se leen del pegado, en el orden en que se reconocen las cabeceras. */
+/**
+ * Campos que se leen del pegado, en el orden en que se reconocen las cabeceras.
+ * La columna `piscina` guarda la instalación: se llamaba así cuando la lista era solo de piscinas.
+ */
 const WAITLIST_FIELDS = [
-    'marca_temporal' => 'Marca temporal',
+    'marca_temporal' => 'Fecha y hora de inscripción',
     'fecha_nacimiento' => 'Fecha de nacimiento',
     'telefono' => 'Teléfono',
     'email' => 'Email',
     'tutor' => 'Padre/madre/tutor',
-    'piscina' => 'Piscina',
+    'piscina' => 'Instalación',
     'apellidos' => 'Apellidos',
     'nombre' => 'Nombre',
 ];
@@ -32,7 +35,7 @@ function waitlistHeaderField(string $header): ?string
     $h = waitlistNormalizeHeader($header);
     if ($h === '') return null;
     $patterns = [
-        'marca_temporal' => '/marca temporal|timestamp|fecha de (envio|solicitud|inscripcion)/',
+        'marca_temporal' => '/marca temporal|timestamp|fecha (y hora )?de (envio|solicitud|inscripcion)/',
         'fecha_nacimiento' => '/nacimiento/',
         'telefono' => '/telefono|movil|tlf|telf/',
         'email' => '/e-?mail|correo/',
@@ -119,25 +122,42 @@ function waitlistParsePaste(string $text): array
         $field = waitlistHeaderField($header);
         if ($field !== null && !in_array($field, $map, true)) $map[$index] = $field;
     }
-    $missing = array_diff(['nombre', 'apellidos'], $map);
-    if ($missing) {
-        throw new DomainException('No se encuentran las columnas de ' . implode(' y ', array_map(static fn($f) => mb_strtolower(WAITLIST_FIELDS[$f], 'UTF-8'), $missing))
-            . '. Copia también la fila de cabecera de la hoja.');
+    if (!array_intersect(WAITLIST_IDENTITY_FIELDS, $map)) {
+        throw new DomainException('No se encuentra ninguna columna de nombre, apellidos, teléfono o email. Copia también la fila de cabecera de la hoja.');
     }
 
+    $records = [];
+    foreach (array_slice($rows, 1) as $offset => $cells) {
+        $record = [];
+        foreach ($map as $index => $field) $record[$field] = (string) ($cells[$index] ?? '');
+        $records[$offset + 2] = $record;
+    }
+    $result = waitlistParseRecords($records, in_array('marca_temporal', $map, true));
+    $result['columnas'] = array_values(array_map(static fn($f) => WAITLIST_FIELDS[$f], $map));
+    return $result;
+}
+
+/**
+ * Filas ya separadas por campo (tabla editable, Excel o pegado), indexadas por
+ * su número de fila para los avisos. Devuelve las personas válidas y los avisos.
+ */
+function waitlistParseRecords(array $records, bool $warnMissingStamp = true): array
+{
     $people = [];
     $warnings = [];
-    foreach (array_slice($rows, 1) as $offset => $cells) {
-        $line = $offset + 2;
+    foreach ($records as $line => $record) {
         $person = array_fill_keys(array_keys(WAITLIST_FIELDS), null);
-        foreach ($map as $index => $field) {
-            $value = trim(preg_replace('/\s+/u', ' ', (string) ($cells[$index] ?? '')));
+        foreach (array_keys(WAITLIST_FIELDS) as $field) {
+            $value = trim(preg_replace('/\s+/u', ' ', (string) ($record[$field] ?? '')));
             $person[$field] = $value === '' ? null : $value;
         }
-        if ($person['nombre'] === null) {
-            $warnings[] = ['linea' => $line, 'mensaje' => 'Fila sin nombre; no se importa.'];
+        // Las filas vacías de la tabla no cuentan ni avisan.
+        if (!array_filter($person, static fn($v) => $v !== null)) continue;
+        if (!waitlistHasIdentity($person)) {
+            $warnings[] = ['linea' => $line, 'mensaje' => 'Fila sin nombre, apellidos, teléfono ni email; no se importa.'];
             continue;
         }
+        $person['nombre'] = $person['nombre'] ?? '';
         $person['apellidos'] = $person['apellidos'] ?? '';
         foreach (['marca_temporal' => true, 'fecha_nacimiento' => false] as $field => $withTime) {
             if ($person[$field] === null) continue;
@@ -145,24 +165,148 @@ function waitlistParsePaste(string $text): array
             if ($parsed === null) $warnings[] = ['linea' => $line, 'mensaje' => WAITLIST_FIELDS[$field] . ' "' . $person[$field] . '" no se entiende; se deja vacía.'];
             $person[$field] = $parsed;
         }
-        if ($person['marca_temporal'] === null && in_array('marca_temporal', $map, true)) {
-            $warnings[] = ['linea' => $line, 'mensaje' => 'Sin marca temporal: irá al final de la lista.'];
+        if ($person['marca_temporal'] === null && $warnMissingStamp) {
+            $warnings[] = ['linea' => $line, 'mensaje' => 'Sin fecha y hora de inscripción: irá al final de la lista.'];
         }
         $person['linea'] = $line;
         $people[] = $person;
     }
 
-    return [
-        'personas' => $people,
-        'avisos' => $warnings,
-        'columnas' => array_values(array_map(static fn($f) => WAITLIST_FIELDS[$f], $map)),
-    ];
+    return ['personas' => $people, 'avisos' => $warnings];
 }
 
-/** Una misma solicitud pegada dos veces no se duplica. */
+/**
+ * Lee un Excel (.xlsx) o CSV con las columnas de la lista de espera. Busca la
+ * cabecera en las 10 primeras filas. Las fechas de Excel salen como texto
+ * dd/mm/aaaa para que se vean igual que en la hoja y se puedan corregir.
+ */
+function waitlistSpreadsheet(string $path, string $extension, ?string $selectedSheet = null): array
+{
+    require_once __DIR__ . '/../vendor/autoload.php';
+    if (!in_array($extension, ['xlsx', 'csv'], true)) throw new DomainException('Selecciona un archivo Excel (.xlsx) o CSV.');
+    $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader($extension === 'xlsx' ? 'Xlsx' : 'Csv');
+    if ($extension === 'xlsx') {
+        foreach ($reader->listWorksheetInfo($path) as $info) {
+            if ($info['totalRows'] > 5010 || $info['totalColumns'] > 50) throw new DomainException('La hoja supera 5.000 filas o 50 columnas.');
+        }
+    } else {
+        $handle = fopen($path, 'r');
+        if (!$handle) throw new DomainException('No se pudo abrir el CSV.');
+        $firstLine = (string) fgets($handle);
+        fclose($handle);
+        $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+        if (substr_count($firstLine, "\t") > max(substr_count($firstLine, ';'), substr_count($firstLine, ','))) $delimiter = "\t";
+        $reader->setDelimiter($delimiter);
+        $reader->setInputEncoding('UTF-8');
+    }
+    $workbook = $reader->load($path);
+    try {
+        $lists = [];
+        foreach ($workbook->getWorksheetIterator() as $sheet) {
+            if ($selectedSheet !== null && $sheet->getTitle() !== $selectedSheet) continue;
+            $lastRow = $sheet->getHighestDataRow();
+            $lastColumn = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn());
+            if ($lastRow > 5010 || $lastColumn > 50) throw new DomainException('La hoja supera 5.000 filas o 50 columnas.');
+            $headers = null;
+            $headerRow = null;
+            for ($r = 1; $r <= min(10, $lastRow); $r++) {
+                $mapped = [];
+                for ($c = 1; $c <= $lastColumn; $c++) {
+                    $field = waitlistHeaderField((string) $sheet->getCell([$c, $r])->getValue());
+                    if ($field !== null && !in_array($field, $mapped, true)) $mapped[$c] = $field;
+                }
+                if (array_intersect(WAITLIST_IDENTITY_FIELDS, $mapped) && count($mapped) >= 2) {
+                    $headers = $mapped; $headerRow = $r; break;
+                }
+            }
+            if (!$headers) continue;
+            $rows = [];
+            for ($r = $headerRow + 1; $r <= $lastRow; $r++) {
+                $row = array_fill_keys(array_keys(WAITLIST_FIELDS), '');
+                foreach ($headers as $column => $field) {
+                    $cell = $sheet->getCell([$column, $r]);
+                    // Nunca se ejecutan fórmulas: se usa el último valor guardado en el archivo.
+                    $value = $cell->getDataType() === 'f' ? $cell->getOldCalculatedValue() : $cell->getValue();
+                    if (is_numeric($value) && in_array($field, ['marca_temporal', 'fecha_nacimiento'], true) && \PhpOffice\PhpSpreadsheet\Shared\Date::isDateTime($cell)) {
+                        $date = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value);
+                        $value = $date->format($field === 'marca_temporal' ? 'd/m/Y H:i:s' : 'd/m/Y');
+                    }
+                    $row[$field] = trim((string) $value);
+                }
+                if (implode('', $row) !== '') $rows[] = $row;
+            }
+            if ($rows) $lists[$sheet->getTitle()] = ['rows' => $rows, 'columnas' => array_values(array_map(static fn($f) => WAITLIST_FIELDS[$f], $headers))];
+        }
+        if (!$lists) throw new DomainException('No se encontró una hoja con columnas de nombre, apellidos, teléfono o email.');
+        if (count($lists) > 1) return ['necesita_hoja' => true, 'hojas' => array_keys($lists)];
+        return ['necesita_hoja' => false, 'hoja' => array_key_first($lists)] + reset($lists);
+    } finally {
+        $workbook->disconnectWorksheets();
+    }
+}
+
+/**
+ * Una misma solicitud pegada dos veces no se duplica. Sin nombre ni apellidos
+ * se distingue por el contacto, para no juntar a dos personas anónimas.
+ */
 function waitlistPersonKey(array $person): string
 {
-    return rosterKey((string) $person['nombre'], (string) $person['apellidos']) . "\x1f" . ($person['marca_temporal'] ?? '');
+    $key = rosterKey((string) $person['nombre'], (string) $person['apellidos']) . "\x1f" . ($person['marca_temporal'] ?? '');
+    if (trim($person['nombre'] . $person['apellidos']) === '') {
+        $key .= "\x1f" . mb_strtolower(trim(($person['telefono'] ?? '') . "\x1f" . ($person['email'] ?? '')), 'UTF-8');
+    }
+    return $key;
+}
+
+/** Ningún dato es obligatorio, pero hace falta al menos uno para saber quién es. */
+const WAITLIST_IDENTITY_FIELDS = ['nombre', 'apellidos', 'telefono', 'email'];
+
+function waitlistHasIdentity(array $person): bool
+{
+    foreach (WAITLIST_IDENTITY_FIELDS as $field) {
+        if (trim((string) ($person[$field] ?? '')) !== '') return true;
+    }
+    return false;
+}
+
+/**
+ * Datos de una persona escritos a mano (añadir o editar). Devuelve los valores
+ * listos para guardar; nombre y apellidos van como texto vacío si no se ponen.
+ */
+function waitlistPersonFromForm(array $input): array
+{
+    $limits = ['nombre' => 100, 'apellidos' => 150, 'tutor' => 200, 'piscina' => 150, 'telefono' => 50, 'email' => 150];
+    $person = [];
+    foreach ($limits as $field => $max) {
+        $value = trim(preg_replace('/\s+/u', ' ', (string) ($input[$field] ?? '')));
+        if (mb_strlen($value, 'UTF-8') > $max) {
+            throw new DomainException('El campo ' . mb_strtolower(WAITLIST_FIELDS[$field], 'UTF-8') . " admite como máximo $max caracteres.");
+        }
+        $person[$field] = $value === '' ? null : $value;
+    }
+    if (!waitlistHasIdentity($person)) {
+        throw new DomainException('Rellena al menos el nombre, los apellidos, el teléfono o el email.');
+    }
+    if ($person['email'] !== null && !filter_var($person['email'], FILTER_VALIDATE_EMAIL)) {
+        throw new DomainException('El email no es válido.');
+    }
+    $person['nombre'] = $person['nombre'] ?? '';
+    $person['apellidos'] = $person['apellidos'] ?? '';
+
+    // El navegador manda 2026-11-12T10:30 (fecha y hora) y 2018-05-14 (nacimiento).
+    $person['marca_temporal'] = null;
+    $stamp = str_replace('T', ' ', trim((string) ($input['marca_temporal'] ?? '')));
+    if ($stamp !== '') {
+        $person['marca_temporal'] = waitlistParseDate($stamp, true);
+        if ($person['marca_temporal'] === null) throw new DomainException('La fecha y hora de inscripción no es válida.');
+    }
+    $person['fecha_nacimiento'] = null;
+    $birth = trim((string) ($input['fecha_nacimiento'] ?? ''));
+    if ($birth !== '') {
+        $person['fecha_nacimiento'] = waitlistParseDate($birth, false);
+        if ($person['fecha_nacimiento'] === null) throw new DomainException('La fecha de nacimiento no es válida.');
+    }
+    return $person;
 }
 
 function waitlistCanAccessCenter(PDO $pdo, array $admin, int $centerId): bool

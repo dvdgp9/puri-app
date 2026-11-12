@@ -9,7 +9,9 @@ waitlistRun($pdo, 'Error asignando plaza desde lista de espera', function () use
     $input = waitlistReadJson();
     $person = waitlistRequirePerson($pdo, $admin_info, (int) ($input['persona_id'] ?? 0));
     $personId = (int) $person['id'];
-    if (trim($person['apellidos']) === '') waitlistFail(400, 'Faltan los apellidos de esta persona; no se puede inscribir.');
+    if (trim($person['nombre']) === '' || trim($person['apellidos']) === '') {
+        waitlistFail(400, 'Faltan el nombre o los apellidos de esta persona; edítala antes de inscribirla.');
+    }
 
     $requested = array_values(array_unique(array_filter(array_map('intval', (array) ($input['actividad_ids'] ?? [])))));
     if (!$requested) waitlistFail(400, 'Elige al menos una actividad.');
