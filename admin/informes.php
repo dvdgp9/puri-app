@@ -285,6 +285,36 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
             margin-bottom: 16px;
             opacity: 0.5;
         }
+        /* Resumen de asistencia (vista previa) */
+        .resumen-kpis {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .resumen-kpi {
+            background: #f8fafc;
+            border: 1px solid var(--admin-border);
+            border-radius: 10px;
+            padding: 14px 16px;
+        }
+        .resumen-kpi-label { font-size: 13px; color: var(--text-muted); }
+        .resumen-kpi-value { font-size: 26px; font-weight: 700; color: var(--text-color); margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .resumen-kpi-help { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+        .resumen-tabla-wrap { overflow-x: auto; border: 1px solid var(--admin-border); border-radius: 10px; }
+        .resumen-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .resumen-tabla th, .resumen-tabla td { padding: 8px 10px; border-bottom: 1px solid var(--admin-border); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .resumen-tabla th { background: #f1f5f9; font-weight: 600; color: var(--text-color); }
+        .resumen-tabla th:first-child, .resumen-tabla td:first-child { text-align: left; white-space: normal; }
+        .resumen-tabla tr:last-child td { border-bottom: none; }
+        .resumen-tabla .resumen-sub th { background: #f8fafc; color: var(--text-muted); font-weight: 600; text-align: left; }
+        .resumen-vacio { color: var(--text-muted); font-size: 14px; text-align: center; padding: 12px; }
+        .resumen-nota { font-size: 12px; color: var(--text-muted); margin: 10px 0 0; }
+        .generar-botones { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+        @media (max-width: 600px) {
+            .resumen-kpis { grid-template-columns: 1fr; }
+            .generar-botones .btn { width: 100%; justify-content: center; }
+        }
     </style>
     <link rel="stylesheet" href="../public/assets/css/ediciones.css?v=<?= filemtime(__DIR__ . '/../public/assets/css/ediciones.css') ?>">
 </head>
@@ -437,16 +467,36 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 </div>
             </div>
 
-            <!-- Botón generar -->
+            <!-- Paso 5: Resumen de asistencia (vista previa) -->
+            <div class="step-section step-disabled" id="step-resumen">
+                <div class="step-header">
+                    <div class="step-number">5</div>
+                    <h2 class="step-title">Resumen de asistencia</h2>
+                </div>
+                <div id="resumen-contenido">
+                    <p class="resumen-vacio">Selecciona actividades y fechas para ver el resumen.</p>
+                </div>
+            </div>
+
+            <!-- Botones de descarga -->
             <div class="step-section" id="step-generar" style="text-align: center;">
-                <button class="btn btn-primary btn-lg" id="btn-generar" disabled onclick="generarInformes()">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                    </svg>
-                    Generar Informes
-                </button>
+                <div class="generar-botones">
+                    <button class="btn btn-primary btn-lg" id="btn-resumen" disabled onclick="descargarResumen()">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                        Descargar resumen
+                    </button>
+                    <button class="btn btn-secondary btn-lg" id="btn-generar" disabled onclick="generarInformes()">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                        Generar Informes
+                    </button>
+                </div>
                 <p style="margin-top: 12px; font-size: 13px; color: var(--text-muted);">
-                    Se descargará un archivo Excel por cada actividad seleccionada
+                    <strong>Descargar resumen:</strong> un solo Excel con todas las actividades seleccionadas, por meses, con medias y porcentajes.<br>
+                    <strong>Generar Informes:</strong> un Excel por actividad con la lista de asistencia de cada persona.
                 </p>
             </div>
         </div>
@@ -907,6 +957,141 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         const valido = tieneActividades && fechaInicio && fechaFin && fechaInicio <= fechaFin;
         btn.disabled = !valido;
+        document.getElementById('btn-resumen').disabled = !valido;
+        programarResumen(valido);
+    }
+
+    // ====== Resumen de asistencia ======
+    let resumenTimer = null;
+    let resumenPeticion = 0;
+
+    function resumenParams(formato) {
+        const params = new URLSearchParams();
+        for (const id of State.selectedActividades) params.append('actividad_ids[]', id);
+        params.append('fecha_inicio', document.getElementById('fecha-inicio').value);
+        params.append('fecha_fin', document.getElementById('fecha-fin').value);
+        params.append('formato', formato);
+        return params;
+    }
+
+    function programarResumen(valido) {
+        const step = document.getElementById('step-resumen');
+        const cont = document.getElementById('resumen-contenido');
+        clearTimeout(resumenTimer);
+        if (!valido) {
+            resumenPeticion++;
+            step.classList.add('step-disabled');
+            cont.innerHTML = '<p class="resumen-vacio">Selecciona actividades y fechas para ver el resumen.</p>';
+            return;
+        }
+        step.classList.remove('step-disabled');
+        resumenTimer = setTimeout(cargarResumen, 350);
+    }
+
+    async function cargarResumen() {
+        const cont = document.getElementById('resumen-contenido');
+        const peticion = ++resumenPeticion;
+        cont.innerHTML = '<p class="resumen-vacio">Calculando…</p>';
+        try {
+            const resp = await fetch('api/informes/resumen.php', { method: 'POST', body: resumenParams('json') });
+            const data = await resp.json();
+            if (peticion !== resumenPeticion) return;
+            if (!data.success) {
+                cont.innerHTML = `<p class="resumen-vacio">${escapeHtml(data.message || 'No se pudo calcular el resumen')}</p>`;
+                return;
+            }
+            cont.innerHTML = pintarResumen(data);
+        } catch (err) {
+            if (peticion !== resumenPeticion) return;
+            console.error(err);
+            cont.innerHTML = '<p class="resumen-vacio">Error de conexión al calcular el resumen</p>';
+        }
+    }
+
+    function fmtNum(n, dec = 1) {
+        return n === null || n === undefined ? '—' : Number(n).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: dec });
+    }
+    function fmtPct(n) {
+        return n === null || n === undefined ? '—' : (Number(n) * 100).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+    }
+
+    function pintarResumen(data) {
+        const g = data.global;
+        const asistencia = data.actividades.filter(a => a.tipo_control !== 'aforo');
+        const aforo = data.actividades.filter(a => a.tipo_control === 'aforo');
+        let html = '';
+        if (asistencia.length) {
+            html += `
+                <div class="resumen-kpis">
+                    <div class="resumen-kpi">
+                        <div class="resumen-kpi-label">Media de asistentes</div>
+                        <div class="resumen-kpi-value">${fmtNum(g.media)}</div>
+                        <div class="resumen-kpi-help">por día con lista</div>
+                    </div>
+                    <div class="resumen-kpi">
+                        <div class="resumen-kpi-label">% asistencia</div>
+                        <div class="resumen-kpi-value">${fmtPct(g.pct_asistencia)}</div>
+                        <div class="resumen-kpi-help">sobre los inscritos</div>
+                    </div>
+                    <div class="resumen-kpi">
+                        <div class="resumen-kpi-label">% sobre plazas</div>
+                        <div class="resumen-kpi-value">${fmtPct(g.pct_plazas)}</div>
+                        <div class="resumen-kpi-help">sobre las plazas máximas</div>
+                    </div>
+                </div>`;
+        }
+        html += '<div class="resumen-tabla-wrap"><table class="resumen-tabla">';
+        if (asistencia.length) {
+            html += `<thead><tr><th>Actividad</th><th>Plazas máx.</th><th>Inscritos</th><th>Días con datos</th><th>Total asistentes</th><th>Media</th><th>% asistencia</th><th>% sobre plazas</th></tr></thead><tbody>`;
+            for (const a of asistencia) {
+                html += `<tr><td>${escapeHtml(a.nombre)}</td><td>${a.plazas_max ?? '—'}</td><td>${fmtNum(a.inscritos_media)}</td><td>${a.dias}</td><td>${a.total}</td><td>${fmtNum(a.media)}</td><td>${fmtPct(a.pct_asistencia)}</td><td>${fmtPct(a.pct_plazas)}</td></tr>`;
+            }
+            html += '</tbody>';
+        }
+        if (aforo.length) {
+            html += `<tbody><tr class="resumen-sub"><th colspan="8">Actividades de aforo</th></tr>
+                <tr><th>Actividad</th><th>Plazas máx.</th><th></th><th>Días con datos</th><th>Total personas</th><th>Media por recuento</th><th></th><th>% sobre plazas</th></tr>`;
+            for (const a of aforo) {
+                html += `<tr><td>${escapeHtml(a.nombre)}</td><td>${a.plazas_max ?? '—'}</td><td></td><td>${a.dias}</td><td>${a.total}</td><td>${fmtNum(a.media)}</td><td></td><td>${fmtPct(a.pct_plazas)}</td></tr>`;
+            }
+            html += '</tbody>';
+        }
+        html += '</table></div>';
+        const notas = [];
+        const sinPlazas = data.actividades.filter(a => !a.plazas_max).length;
+        if (sinPlazas) notas.push(`${sinPlazas === 1 ? '1 actividad no tiene' : sinPlazas + ' actividades no tienen'} plazas máximas: su % sobre plazas sale vacío (se indican al editar la actividad).`);
+        notas.push('Inscritos = media de inscritos en los días con lista. % asistencia = asistentes / inscritos de cada día.');
+        html += notas.map(n => `<p class="resumen-nota">${escapeHtml(n)}</p>`).join('');
+        return html;
+    }
+
+    async function descargarResumen() {
+        const btn = document.getElementById('btn-resumen');
+        btn.disabled = true;
+        try {
+            const resp = await fetch('api/informes/resumen.php', { method: 'POST', body: resumenParams('xlsx') });
+            if (!resp.ok) {
+                showNotification((await resp.text()) || 'No se pudo generar el resumen', 'error');
+                return;
+            }
+            const blob = await resp.blob();
+            const disp = resp.headers.get('Content-Disposition') || '';
+            const nombre = (disp.match(/filename="([^"]+)"/) || [])[1] || 'Resumen_asistencia.xlsx';
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = nombre;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showNotification('Resumen descargado', 'success');
+        } catch (err) {
+            console.error(err);
+            showNotification('Error al generar el resumen', 'error');
+        } finally {
+            validarFormulario();
+        }
     }
 
     // ====== Generar informes ======

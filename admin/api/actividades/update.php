@@ -7,6 +7,7 @@ try {
     require_once '../../../config/config.php';
     require_once '../../auth_middleware.php';
     require_once '../../../includes/program_import.php';
+    require_once '../../../includes/informe_resumen.php';
 
     $admin_info = getAdminInfo();
 
@@ -59,6 +60,8 @@ try {
     $fecha_inicio = array_key_exists('fecha_inicio', $input) ? trim((string)$input['fecha_inicio']) : null;
     $fecha_fin = array_key_exists('fecha_fin', $input) ? (trim((string)$input['fecha_fin']) ?: null) : null;
     $tipo_control = array_key_exists('tipo_control', $input) ? trim((string)$input['tipo_control']) : null;
+    // Solo se cambia si el formulario lo envía (vacío = sin indicar)
+    $plazas_max = array_key_exists('plazas_max', $input) ? activityPlazasMax($input['plazas_max']) : null;
     
     // Validar tipo_control si se proporciona
     if ($tipo_control !== null && !in_array($tipo_control, ['asistencia', 'aforo'])) {
@@ -99,6 +102,7 @@ try {
     if ($fecha_inicio !== null) { $fields[] = 'fecha_inicio = ?'; $params[] = $fecha_inicio; }
     if ($fecha_fin !== null || array_key_exists('fecha_fin', $input)) { $fields[] = 'fecha_fin = ?'; $params[] = $fecha_fin; }
     if ($tipo_control !== null) { $fields[] = 'tipo_control = ?'; $params[] = $tipo_control; }
+    if (array_key_exists('plazas_max', $input)) { $fields[] = 'plazas_max = ?'; $params[] = $plazas_max; }
 
     if (empty($fields)) {
         echo json_encode(['success' => true, 'message' => 'Sin cambios']);

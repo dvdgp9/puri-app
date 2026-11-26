@@ -2135,7 +2135,8 @@ async function createActivity() {
             hora_inicio: formData.get('hora_inicio'),
             hora_fin: formData.get('hora_fin'),
             fecha_inicio: formData.get('fecha_inicio'),
-            fecha_fin: formData.get('fecha_fin') || null
+            fecha_fin: formData.get('fecha_fin') || null,
+            plazas_max: (formData.get('plazas_max') || '').trim() || null
         };
         
         // Validaciones básicas

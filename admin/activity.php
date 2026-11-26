@@ -16,7 +16,7 @@ if ($actividad_id <= 0) {
 $admin_info = getAdminInfo();
 
 // Obtener actividad + instalación + centro
-$query = "SELECT a.id, a.edicion_id, a.nombre, a.grupo, a.instalacion_id, a.dias_semana, a.hora_inicio, a.hora_fin, a.fecha_inicio, a.fecha_fin,
+$query = "SELECT a.id, a.edicion_id, a.nombre, a.grupo, a.plazas_max, a.tipo_control, a.instalacion_id, a.dias_semana, a.hora_inicio, a.hora_fin, a.fecha_inicio, a.fecha_fin,
                  i.nombre AS instalacion_nombre, i.centro_id,
                  c.nombre AS centro_nombre, c.direccion AS centro_direccion
           FROM actividades a
@@ -34,13 +34,28 @@ $stmt = $pdo->prepare($query);
 $stmt->execute($params);
 $actividad = $stmt->fetch(PDO::FETCH_ASSOC);
 
+$inscritosActivos = 0;
+if ($actividad) {
+    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM inscritos WHERE actividad_id = ? AND activo = 1');
+    $countStmt->execute([$actividad['id']]);
+    $inscritosActivos = (int) $countStmt->fetchColumn();
+}
+
+/** « · 12 / 15 plazas» (asistencia) o « · Aforo máx. 25» (aforo); vacío si no hay plazas. */
+function activityPlazasSummary(array $actividad, int $inscritos): string
+{
+    if (empty($actividad['plazas_max'])) return '';
+    $plazas = (int) $actividad['plazas_max'];
+    return ($actividad['tipo_control'] ?? '') === 'aforo' ? " · Aforo máx. $plazas" : " · $inscritos / $plazas plazas";
+}
+
 if (!$actividad) {
     header("Location: dashboard.php");
     exit;
 }
 
     // Inyectar contexto para JS
-    $activity_js_ctx = json_encode($actividad);
+    $activity_js_ctx = json_encode($actividad + ['inscritos_activos' => $inscritosActivos]);
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -159,7 +174,7 @@ if (!$actividad) {
                             $ff_fmt = $ff ? $formatDate($ff) : '';
                             echo ' · ' . htmlspecialchars(trim(($fi_fmt ?: '') . ($ff_fmt ? ' → ' . $ff_fmt : '')));
                         }
-                    ?>
+                    ?><span id="activityPlazasSummary"><?= htmlspecialchars(activityPlazasSummary($actividad, $inscritosActivos)) ?></span>
                 </p>
             </div>
             <div class="center-header-right">
@@ -258,7 +273,8 @@ if (!$actividad) {
             hora_inicio: <?= json_encode($actividad['hora_inicio']) ?>,
             hora_fin: <?= json_encode($actividad['hora_fin']) ?>,
             fecha_inicio: <?= json_encode($actividad['fecha_inicio']) ?>,
-            fecha_fin: <?= json_encode($actividad['fecha_fin']) ?>
+            fecha_fin: <?= json_encode($actividad['fecha_fin']) ?>,
+            plazas_max: <?= json_encode($actividad['plazas_max'] !== null ? (int) $actividad['plazas_max'] : null) ?>
         };
         function goBackToInstallation(id){ window.location.href = 'installation.php?id=' + id; }
     </script>
@@ -277,6 +293,11 @@ if (!$actividad) {
                         <label for="editActivityName">Nombre *</label>
                         <input type="text" id="editActivityName" name="nombre" required>
                         <span class="field-error" id="editActivityName-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="editActivityPlazas">Plazas máximas</label>
+                        <input type="number" id="editActivityPlazas" name="plazas_max" min="1" max="9999" step="1" inputmode="numeric" placeholder="Ejemplo: 25 (opcional)">
+                        <small class="form-text">Se usa en el resumen de asistencia para calcular el % sobre plazas. En aforo, el aforo máximo.</small>
                     </div>
                     <div class="form-group">
                         <label>Días de la semana *</label>

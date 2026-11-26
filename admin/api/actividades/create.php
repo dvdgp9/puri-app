@@ -8,6 +8,7 @@ try {
     require_once '../../../config/config.php';
     require_once '../../auth_middleware.php';
     require_once '../../../includes/program_import.php';
+    require_once '../../../includes/informe_resumen.php';
     
     // Verificar autenticación de admin
     $admin_info = getAdminInfo();
@@ -38,6 +39,7 @@ try {
     $fecha_inicio = trim($input['fecha_inicio'] ?? '');
     $fecha_fin = trim($input['fecha_fin'] ?? '') ?: null;
     $tipo_control = trim($input['tipo_control'] ?? 'asistencia');
+    $plazas_max = activityPlazasMax($input['plazas_max'] ?? null);
     
     // Validar tipo_control
     if (!in_array($tipo_control, ['asistencia', 'aforo'])) {
@@ -108,13 +110,14 @@ try {
     
     // Crear la actividad
     $stmt = $pdo->prepare("
-        INSERT INTO actividades (nombre, grupo, tipo_control, horario, dias_semana, hora_inicio, hora_fin, instalacion_id, fecha_inicio, fecha_fin, edicion_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO actividades (nombre, grupo, plazas_max, tipo_control, horario, dias_semana, hora_inicio, hora_fin, instalacion_id, fecha_inicio, fecha_fin, edicion_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ");
     
     $result = $stmt->execute([
         $nombre,
         $grupo,
+        $plazas_max,
         $tipo_control,
         $horario, 
         $dias_semana_string, 

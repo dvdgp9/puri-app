@@ -391,6 +391,13 @@ $sabadell_available = sabadellCanImport($pdo, (int) $admin_info['id']);
                         <small class="form-text">El aforo permite registrar cantidad de personas sin lista de inscritos.</small>
                     </div>
 
+                    <!-- Plazas máximas -->
+                    <div class="form-group">
+                        <label for="activityPlazas">Plazas máximas</label>
+                        <input type="number" id="activityPlazas" name="plazas_max" min="1" max="9999" step="1" inputmode="numeric" placeholder="Ejemplo: 25 (opcional)">
+                        <small class="form-text">Se usa en el resumen de asistencia para calcular el % sobre plazas. En aforo, el aforo máximo.</small>
+                    </div>
+
                     <!-- Días de la semana -->
                     <div class="form-group">
                         <label>Días de la semana *</label>

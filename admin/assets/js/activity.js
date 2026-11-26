@@ -288,6 +288,17 @@ function sortParticipants() {
   items.forEach(it => container.appendChild(it));
 }
 
+// « · 12 / 15 plazas» en la cabecera (mismo texto que activity.php)
+function updatePlazasSummary() {
+  const el = document.getElementById('activityPlazasSummary');
+  const a = ActivityPage.ctx;
+  if (!el || !a) return;
+  if (!a.plazas_max) { el.textContent = ''; return; }
+  el.textContent = a.tipo_control === 'aforo'
+    ? ` · Aforo máx. ${a.plazas_max}`
+    : ` · ${a.inscritos_activos || 0} / ${a.plazas_max} plazas`;
+}
+
 // Edit Activity
 function openEditActivityModal() {
   // Prefill
@@ -304,6 +315,7 @@ function openEditActivityModal() {
   if (document.getElementById('editActivityEnd')) document.getElementById('editActivityEnd').value = a.hora_fin || '';
   if (document.getElementById('editActivityDateStart')) document.getElementById('editActivityDateStart').value = (a.fecha_inicio || '').substring(0,10);
   if (document.getElementById('editActivityDateEnd')) document.getElementById('editActivityDateEnd').value = a.fecha_fin ? String(a.fecha_fin).substring(0,10) : '';
+  if (document.getElementById('editActivityPlazas')) document.getElementById('editActivityPlazas').value = a.plazas_max ?? '';
   openModal('editActivityModal');
 }
 
@@ -311,12 +323,14 @@ async function handleEditActivitySubmit(e) {
   e.preventDefault();
   const id = Number(document.getElementById('editActivityId').value);
   const nombre = String(document.getElementById('editActivityName').value || '').trim();
-  const grupo = document.getElementById('editActivityGroup') ? (String(document.getElementById('editActivityGroup').value || '').trim() || null) : null;
+  // Este formulario no tiene campo de grupo: sin él no se envía (undefined) para no borrar el que tenga
+  const grupo = document.getElementById('editActivityGroup') ? (String(document.getElementById('editActivityGroup').value || '').trim() || null) : undefined;
   const dias_semana = Array.from(document.querySelectorAll('input[name="edit_dias_semana[]"]:checked')).map(el => el.value);
   const hora_inicio = String(document.getElementById('editActivityStart').value || '');
   const hora_fin = String(document.getElementById('editActivityEnd').value || '');
   const fecha_inicio = document.getElementById('editActivityDateStart') ? String(document.getElementById('editActivityDateStart').value || '') : '';
   const fecha_fin = document.getElementById('editActivityDateEnd') ? (document.getElementById('editActivityDateEnd').value || null) : null;
+  const plazas_max = (document.getElementById('editActivityPlazas')?.value || '').trim() || null;
   const err = document.getElementById('editActivityName-error');
   const errDays = document.getElementById('edit_dias_semana-error');
   if (err) err.textContent = '';
@@ -327,23 +341,26 @@ async function handleEditActivitySubmit(e) {
   try {
     const resp = await fetch('api/actividades/update.php', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, nombre, grupo, dias_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin })
+      body: JSON.stringify({ id, nombre, grupo, plazas_max, dias_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin })
     });
     const result = await resp.json();
     if (result.success) {
       // Update header title and ctx
       const title = document.querySelector('.center-title');
       if (title) {
-        const nombreDisplay = grupo ? `${nombre} (${grupo})` : nombre;
+        const grupoActual = grupo === undefined ? ActivityPage.ctx.grupo : grupo;
+        const nombreDisplay = grupoActual ? `${nombre} (${grupoActual})` : nombre;
         title.textContent = nombreDisplay;
       }
       ActivityPage.ctx.nombre = nombre;
-      ActivityPage.ctx.grupo = grupo;
+      if (grupo !== undefined) ActivityPage.ctx.grupo = grupo;
       ActivityPage.ctx.dias_semana = dias_semana.join(',');
       ActivityPage.ctx.hora_inicio = hora_inicio;
       ActivityPage.ctx.hora_fin = hora_fin;
       ActivityPage.ctx.fecha_inicio = fecha_inicio;
       ActivityPage.ctx.fecha_fin = fecha_fin;
+      ActivityPage.ctx.plazas_max = plazas_max ? Number(plazas_max) : null;
+      updatePlazasSummary();
       if (ActivityPage.attendanceRange?.isDefault) {
         await loadParticipants(getDefaultAttendanceRange());
       } else {

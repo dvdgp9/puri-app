@@ -57,6 +57,7 @@ try {
             a.id, 
             a.nombre, 
             a.grupo,
+            a.plazas_max,
             a.tipo_control,
             a.dias_semana, 
             a.hora_inicio, 

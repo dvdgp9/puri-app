@@ -193,6 +193,11 @@ try {
                         </select>
                         <small class="form-text">Las actividades de aforo solo registran número de personas, sin lista nominal.</small>
                     </div>
+                    <div class="form-group">
+                        <label for="activityPlazas">Plazas máximas</label>
+                        <input type="number" id="activityPlazas" name="plazas_max" min="1" max="9999" step="1" inputmode="numeric" placeholder="Ejemplo: 25 (opcional)">
+                        <small class="form-text">Se usa en el resumen de asistencia para calcular el % sobre plazas. En aforo, el aforo máximo.</small>
+                    </div>
                     <!-- Días de la semana -->
                     <div class="form-group">
                         <label>Días de la semana *</label>
@@ -278,6 +283,11 @@ try {
                             <option value="aforo">Solo control de aforo (sin inscritos)</option>
                         </select>
                         <small class="form-text">Las actividades de aforo solo registran número de personas, sin lista nominal.</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="editActivityPlazas">Plazas máximas</label>
+                        <input type="number" id="editActivityPlazas" name="plazas_max" min="1" max="9999" step="1" inputmode="numeric" placeholder="Ejemplo: 25 (opcional)">
+                        <small class="form-text">Se usa en el resumen de asistencia para calcular el % sobre plazas. En aforo, el aforo máximo.</small>
                     </div>
                     <!-- Días de la semana -->
                     <div class="form-group">

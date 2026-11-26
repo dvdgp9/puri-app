@@ -172,7 +172,9 @@ function renderActivities() {
             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
             </svg>
-            ${(Number(a.participantes_count) || 0)}
+            ${a.tipo_control === 'aforo'
+              ? (a.plazas_max ? 'Aforo máx. ' + Number(a.plazas_max) : '0')
+              : (Number(a.participantes_count) || 0) + (a.plazas_max ? ' / ' + Number(a.plazas_max) + ' plazas' : '')}
           </span>
           <span class="center-stat" title="Días con paso de lista en los últimos 28 días">
             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -269,6 +271,7 @@ async function handleCreateActivity(e) {
   const hora_fin = form.querySelector('#activityEnd').value || '';
   const fecha_inicio = form.querySelector('#activityDateStart').value || new Date().toISOString().slice(0,10);
   const fecha_fin = form.querySelector('#activityDateEnd').value || null;
+  const plazas_max = (form.querySelector('#activityPlazas')?.value || '').trim() || null;
   const err = document.getElementById('activityName-error');
   const errDays = document.getElementById('dias_semana-error');
   if (err) err.textContent = '';
@@ -289,7 +292,7 @@ async function handleCreateActivity(e) {
     const resp = await fetch('api/actividades/create.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre, grupo, tipo_control, dias_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin, edicion_id: ProgramEdition.id, instalacion_id: Installation.id })
+      body: JSON.stringify({ nombre, grupo, tipo_control, plazas_max, dias_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin, edicion_id: ProgramEdition.id, instalacion_id: Installation.id })
     });
     const result = await resp.json();
     if (result.success) {
@@ -315,6 +318,8 @@ function editActivity(id) {
   // set tipo_control
   const tipoSelect = document.getElementById('editActivityTipoControl');
   if (tipoSelect) tipoSelect.value = a.tipo_control || 'asistencia';
+  const plazasInput = document.getElementById('editActivityPlazas');
+  if (plazasInput) plazasInput.value = a.plazas_max ?? '';
   // set checkboxes for days
   const diasArr = (a.dias_semana || '').split(',').map(s => s.trim()).filter(Boolean);
   document.querySelectorAll('input[name="edit_dias_semana[]"]').forEach(cb => {
@@ -352,6 +357,7 @@ async function handleEditActivity(e) {
   const hora_fin = String(document.getElementById('editActivityEnd').value || '');
   const fecha_inicio = document.getElementById('editActivityDateStart') ? String(document.getElementById('editActivityDateStart').value || '') : '';
   const fecha_fin = document.getElementById('editActivityDateEnd') ? (document.getElementById('editActivityDateEnd').value || null) : null;
+  const plazas_max = (document.getElementById('editActivityPlazas')?.value || '').trim() || null;
   const err = document.getElementById('editActivityName-error');
   const errDays = document.getElementById('edit_dias_semana-error');
   if (err) err.textContent = '';
@@ -372,7 +378,7 @@ async function handleEditActivity(e) {
     const resp = await fetch('api/actividades/update.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, nombre, grupo, tipo_control, dias_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin })
+      body: JSON.stringify({ id, nombre, grupo, tipo_control, plazas_max, dias_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin })
     });
     const result = await resp.json();
     if (result.success) {
