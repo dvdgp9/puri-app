@@ -77,6 +77,7 @@ require_once 'includes/header.php';
                 <i class="fas fa-sign-in-alt"></i> Acceder
             </button>
         </form>
+        <p class="home-guia"><a href="guia.php"><i class="fas fa-book-open"></i> ¿Primera vez? Consulta la guía de uso</a></p>
         <script>
           function enableCentroSelect() {
             const sel = document.getElementById('centro_id');

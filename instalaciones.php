@@ -36,6 +36,7 @@ require_once 'includes/header.php';
       <h3>Navegación</h3>
       <ul class="nav-list">
         <li class="nav-item" onclick="window.location='index.php'">Inicio</li>
+        <li class="nav-item" onclick="window.location='guia.php'">Guía de uso</li>
       </ul>
     </div>
   </div>

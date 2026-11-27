@@ -624,6 +624,7 @@ require_once 'includes/header.php';
         <li class="nav-item" onclick="window.location='index.php'">Inicio</li>
         <li class="nav-item" onclick="window.location='instalaciones.php?edicion_id=<?= (int) $actividad['edicion_id'] ?>'">Instalaciones</li>
         <li class="nav-item" onclick="window.location='actividades.php?instalacion_id=<?php echo $actividad['instalacion_id']; ?>&edicion_id=<?= (int) $actividad['edicion_id'] ?>'">Actividades</li>
+        <li class="nav-item" onclick="window.location='guia.php'">Guía de uso</li>
       </ul>
     </div>
   </div>

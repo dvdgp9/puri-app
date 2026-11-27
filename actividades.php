@@ -112,6 +112,7 @@ require_once 'includes/header.php';
       <ul class="nav-list">
         <li class="nav-item" onclick="window.location='index.php'">Inicio</li>
         <li class="nav-item" onclick="window.location='instalaciones.php?edicion_id=<?= (int) $editionId ?>'">Instalaciones</li>
+        <li class="nav-item" onclick="window.location='guia.php'">Guía de uso</li>
       </ul>
     </div>
   </div>

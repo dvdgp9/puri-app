@@ -340,6 +340,7 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 </button>
                 <div class="dropdown-content" id="profile-dropdown">
                     <a href="account.php" class="dropdown-item">Mi Cuenta</a>
+                    <a href="../guia.php" class="dropdown-item">Guía de uso</a>
                     <a href="logout.php" class="dropdown-item">Cerrar Sesión</a>
                 </div>
             </div>
