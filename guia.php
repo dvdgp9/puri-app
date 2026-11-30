@@ -1,15 +1,18 @@
 <?php
 // Guía de uso de Puri, con capturas de cada paso. La ven monitores y administradores.
 // Los apartados van marcados por rol; por defecto se muestran los del rol de quien entra.
+// Los del superadministrador solo existen en la página si quien la abre lo es.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
 $esAdmin = !empty($_SESSION['admin_logged_in']) && isset($_SESSION['admin_role']);
+// Lo del superadministrador (apartados, filtro y etiquetas) solo se envía a los superadministradores.
+$esSuper = $esAdmin && $_SESSION['admin_role'] === 'superadmin';
 $perfilInicial = 'monitor';
 $volver = ['index.php', 'Volver a Puri'];
 if ($esAdmin) {
-    $perfilInicial = $_SESSION['admin_role'] === 'superadmin' ? 'super' : 'admin';
+    $perfilInicial = $esSuper ? 'super' : 'admin';
     $volver = ['admin/dashboard.php', 'Volver al panel'];
 } elseif (!empty($_SESSION['centro_id'])) {
     $volver = ['instalaciones.php', 'Volver a Puri'];
@@ -51,6 +54,13 @@ $apartados = [
     ['administradores', '18', 'Administradores', ['super']],
     ['activar-listas', '19', 'Activar las listas de espera de un centro', ['super']],
 ];
+if (!$esSuper) {
+    unset($perfiles['super'], $etiquetas['super']);
+    $apartados = array_values(array_filter(array_map(
+        fn ($a) => [$a[0], $a[1], $a[2], array_values(array_diff($a[3], ['super']))],
+        $apartados
+    ), fn ($a) => $a[3] !== []));
+}
 
 /** Etiquetas de rol de un apartado. */
 $roles = function (array $lista) use ($etiquetas, $h): string {
@@ -150,7 +160,7 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
 <?= $cab('organizacion') ?>
     <p>Puri sirve para <strong>pasar lista</strong> en las actividades de los centros deportivos y sacar después los <strong>informes de asistencia</strong>. Toda la información se ordena en cuatro niveles:</p>
     <div class="guia-niveles">
-        <div><span>1</span><strong>Centro</strong><small>Por ejemplo, CDM La Ribera</small></div>
+        <div><span>1</span><strong>Centro</strong><small>Por ejemplo, Centro Deportivo Municipal</small></div>
         <div><span>2</span><strong>Instalación</strong><small>Un espacio del centro: Piscina cubierta</small></div>
         <div><span>3</span><strong>Actividad</strong><small>Una clase con días y horario: Natación infantil G1</small></div>
         <div><span>4</span><strong>Participante</strong><small>Cada persona inscrita en la actividad</small></div>
@@ -166,7 +176,9 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
     <div class="guia-tabla">
         <div><strong>Monitor</strong><span>Entra con la <strong>contraseña del centro</strong> (no tiene usuario propio). Pasa lista, escribe observaciones, anota el aforo y hace las evaluaciones.</span></div>
         <div><strong>Administrador</strong><span>Tiene usuario propio y gestiona <strong>sus centros asignados</strong>: instalaciones, actividades, participantes, evaluaciones, listas de espera e informes.</span></div>
+        <?php if ($esSuper): ?>
         <div><strong>Superadministrador</strong><span>Lo mismo en <strong>todos los centros</strong>, y además crea administradores, elimina centros, instalaciones y actividades, y activa las listas de espera.</span></div>
+        <?php endif; ?>
     </div>
     <?= $nota('Puri funciona igual en el móvil que en el ordenador. Los monitores suelen usarlo en el móvil, junto a la piscina o la pista; en esta guía, si la abres desde el móvil, verás las capturas de móvil.') ?>
 </section>
@@ -272,7 +284,7 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
 <!-- 09 ─────────────────────────────────────────── -->
 <?= $cab('centros') ?>
     <p>La ficha de un centro muestra sus totales y la lista de <strong>instalaciones</strong>, con cuántas actividades, inscritos y asistencias tiene cada una.</p>
-    <?= $fig('a04-centro.jpg', 'Ficha del centro CDM La Ribera con sus instalaciones', 'Ficha del centro: arriba los botones Listas de espera, Cargar datos y Editar.') ?>
+    <?= $fig('a04-centro.jpg', 'Ficha del centro con sus instalaciones', 'Ficha del centro: arriba los botones Listas de espera, Cargar datos y Editar.') ?>
     <?= $pasos([
         'Para crear una instalación pulsa ' . $ui('+ Nueva Instalación') . ', escribe el nombre y guarda.',
         'Para cambiar el nombre, o desactivar una instalación que ya no se usa, abre el menú ' . $ui('…') . ' de su fila.',
@@ -408,11 +420,11 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
     <?= $fig('a24-mi-cuenta.jpg', 'Pantalla Mi Cuenta') ?>
 </section>
 
+<?php if ($esSuper): ?>
 <!-- 18 ─────────────────────────────────────────── -->
 <?= $cab('administradores') ?>
     <p>Solo los superadministradores ven el botón <?= $ui('Administradores') ?> en el escritorio.</p>
     <?= $fig('a25-escritorio-super.jpg', 'Escritorio de un superadministrador con el botón Administradores', 'El superadministrador ve todos los centros.') ?>
-    <?= $fig('a26-administradores.jpg', 'Lista de administradores', 'Lista de cuentas con su correo de avisos, rol y centros asignados.') ?>
     <?= $pasos([
         'Pulsa ' . $ui('+ Nuevo Administrador') . '.',
         'Escribe nombre, apellidos, ' . $ui('Correo de avisos') . ' (ahí recibirá las observaciones de sus centros), usuario y contraseña.',
@@ -432,6 +444,7 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
     ]) ?>
     <?= $fig('a28-editar-centro.jpg', 'Ventana Editar Centro con la casilla Listas de espera activadas', 'Esta casilla solo la ven los superadministradores.', true) ?>
 </section>
+<?php endif; ?>
 
     <p class="guia-pie">¿Algo no funciona como dice la guía? Coméntaselo a tu coordinador.</p>
 </main>
