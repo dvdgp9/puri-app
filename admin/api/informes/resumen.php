@@ -46,7 +46,7 @@ try {
     $book = informeResumenExcel($actividades, $desde, $hasta);
     $slug = fn($s) => trim(preg_replace('/[^a-z0-9]+/i', '_', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', (string) $s) ?: ''), '_');
     $instalaciones = array_unique(array_column($actividades, 'instalacion_nombre'));
-    $filename = sprintf('Resumen_asistencia_%s_%s_a_%s.xlsx', $slug(implode('_', $instalaciones)) ?: 'actividades', $desde, $hasta);
+    $filename = sprintf('Resumen_asistencia_%s_%s_a_%s.xlsx', mb_substr($slug(implode('_', $instalaciones)), 0, 120) ?: 'actividades', $desde, $hasta);
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('Cache-Control: max-age=0');

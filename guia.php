@@ -303,7 +303,7 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
         'Pulsa ' . $ui('+ Nueva Actividad') . '.',
         'Escribe el nombre y, si hay varios grupos de la misma actividad, el ' . $ui('Grupo') . ' (G1, G2, Avanzado…).',
         'Elige el ' . $ui('Tipo de control') . ': ' . $ui('Control de asistencia') . ' (con lista de inscritos) o aforo (solo número de personas).',
-        'Si quieres, indica las ' . $ui('Plazas máximas') . '. Se usan en el resumen de asistencia para calcular el % sobre plazas (en aforo, es el aforo máximo).',
+        'Si quieres, indica las ' . $ui('Plazas máximas') . '. Se usan en el resumen de asistencia para calcular el % de ocupación: inscritos sobre plazas (en aforo, es el aforo máximo).',
         'Marca los días de la semana, las horas y las fechas de inicio y fin, y pulsa ' . $ui('Crear Actividad') . '.',
     ]) ?>
     <?= $fig('a07-nueva-actividad.jpg', 'Formulario Nueva Actividad', '', true) ?>
@@ -399,13 +399,13 @@ $donde = fn (string $camino): string => '<p class="guia-donde"><strong>Dónde es
 <?= $cab('informes') ?>
     <?= $pasos([
         'Pulsa ' . $ui('Informes') . ' en la barra de arriba.',
-        'Elige el centro y la instalación.',
-        'Marca las actividades (puedes buscarlas o filtrarlas por activas, programadas o finalizadas).',
-        'Elige las fechas. Aparece una vista previa del resumen: media de asistentes, % de asistencia y % sobre plazas.',
-        'Pulsa ' . $ui('Generar Informes') . ' para descargar la lista de cada actividad (un Excel por actividad, con una X en cada día que vino cada persona), o ' . $ui('Descargar resumen') . ' para un solo Excel con todas las actividades juntas.',
+        'Elige el centro y marca una o varias instalaciones (' . $ui('✓ Todas') . ' las marca todas).',
+        'Marca las actividades, hasta 50 (puedes buscarlas por nombre o instalación, o filtrarlas por activas o finalizadas).',
+        'Elige las fechas. Aparece una vista previa del resumen: media de asistentes, % de asistencia y % de ocupación.',
+        'Pulsa ' . $ui('Generar Informes') . ' para descargar las listas de asistencia (un solo Excel con todas las actividades en la misma pestaña, una debajo de otra, con una X en cada día que vino cada persona), o ' . $ui('Descargar resumen') . ' para el resumen con medias y porcentajes.',
     ]) ?>
     <?= $fig('a22-informes.jpg', 'Pantalla de informes con actividades elegidas y la vista previa del resumen', 'Informes de septiembre y octubre con la vista previa del resumen.') ?>
-    <?= $nota('El resumen tiene una hoja por mes, con asistentes por día, media, % de asistencia (sobre los inscritos de cada día) y % sobre plazas (solo si la actividad tiene plazas máximas). Las actividades de aforo van en una hoja aparte.') ?>
+    <?= $nota('El resumen trae una pestaña por mes, cada una con una tabla limpia (una fila por actividad o grupo, sin títulos ni celdas combinadas) para poder hacer tablas dinámicas: instalación, actividad, grupo, tipo, plazas, inscritos, asistentes de cada día, total, días con datos, media, % de asistencia (asistentes sobre los inscritos, es decir, sobre las plazas ocupadas) y % de ocupación (inscritos sobre plazas máximas). Las actividades de aforo van en la misma tabla con el tipo «Aforo».') ?>
 </section>
 
 <!-- 16 ─────────────────────────────────────────── -->

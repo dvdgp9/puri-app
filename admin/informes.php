@@ -1,7 +1,7 @@
 <?php
 /**
  * Generador de Informes - Panel Admin
- * Soporta selección múltiple de actividades (hasta 10)
+ * Varias instalaciones y actividades a la vez (hasta 50); cada descarga es un solo Excel
  */
 
 require_once '../config/config.php';
@@ -285,6 +285,47 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
             margin-bottom: 16px;
             opacity: 0.5;
         }
+        /* Instalaciones (se pueden elegir varias) */
+        .instalaciones-acciones {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+        .instalaciones-lista {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .instalacion-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border: 2px solid var(--admin-border);
+            border-radius: 10px;
+            background: white;
+            font-size: 14px;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.2s;
+        }
+        .instalacion-chip:hover { border-color: var(--admin-primary); }
+        .instalacion-chip input { width: 16px; height: 16px; margin: 0; accent-color: var(--admin-primary); }
+        .instalacion-chip.checked { border-color: var(--admin-primary); background: #eff6ff; font-weight: 500; }
+        .actividad-instalacion {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--admin-primary);
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+            margin-bottom: 2px;
+        }
+        .resumen-inst { display: block; font-size: 11px; color: var(--text-muted); }
+
         /* Resumen de asistencia (vista previa) */
         .resumen-kpis {
             display: grid;
@@ -374,12 +415,14 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
             <div class="step-section step-disabled" id="step-instalacion">
                 <div class="step-header">
                     <div class="step-number">2</div>
-                    <h2 class="step-title">Selecciona una instalación</h2>
+                    <h2 class="step-title">Selecciona una o varias instalaciones</h2>
                 </div>
-                <div class="form-group">
-                    <select id="instalacion-select" class="form-input">
-                        <option value="">-- Selecciona una instalación --</option>
-                    </select>
+                <div class="instalaciones-acciones">
+                    <button type="button" class="btn btn-outline btn-sm" id="btn-todas-instalaciones" onclick="seleccionarTodasInstalaciones()" style="font-size: 12px;" disabled>✓ Todas</button>
+                    <span id="instalaciones-info"></span>
+                </div>
+                <div class="instalaciones-lista" id="instalaciones-lista">
+                    <p class="resumen-vacio">Selecciona un centro para ver sus instalaciones</p>
                 </div>
             </div>
 
@@ -387,7 +430,7 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
             <div class="step-section step-disabled" id="step-actividades">
                 <div class="step-header">
                     <div class="step-number">3</div>
-                    <h2 class="step-title">Selecciona actividades <span style="font-weight: 400; font-size: 14px; color: var(--text-muted);">(máximo 10)</span></h2>
+                    <h2 class="step-title">Selecciona actividades <span style="font-weight: 400; font-size: 14px; color: var(--text-muted);">(máximo 50)</span></h2>
                 </div>
                 
                 <div class="actividades-search">
@@ -424,12 +467,12 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
                         </svg>
-                        <p>Selecciona una instalación para ver sus actividades</p>
+                        <p>Selecciona al menos una instalación para ver sus actividades</p>
                     </div>
                 </div>
                 
                 <div class="seleccion-counter" id="seleccion-counter" style="display: none;">
-                    <span class="seleccion-text"><strong id="count-selected">0</strong> de 10 actividades seleccionadas</span>
+                    <span class="seleccion-text"><strong id="count-selected">0</strong> de 50 actividades seleccionadas</span>
                     <button class="btn-limpiar" onclick="limpiarSeleccion()">Limpiar selección</button>
                 </div>
             </div>
@@ -496,8 +539,8 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     </button>
                 </div>
                 <p style="margin-top: 12px; font-size: 13px; color: var(--text-muted);">
-                    <strong>Descargar resumen:</strong> un solo Excel con todas las actividades seleccionadas, por meses, con medias y porcentajes.<br>
-                    <strong>Generar Informes:</strong> un Excel por actividad con la lista de asistencia de cada persona.
+                    <strong>Descargar resumen:</strong> un Excel con una pestaña por mes; en cada una, una tabla con una fila por actividad: asistentes de cada día, media, % de asistencia y % de ocupación (lista para hacer tablas dinámicas).<br>
+                    <strong>Generar Informes:</strong> un Excel con la lista de asistencia de cada persona, todas las actividades en una sola pestaña, una debajo de otra.
                 </p>
             </div>
         </div>
@@ -508,10 +551,11 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     <script>
     // Estado global
+    const MAX_ACTIVIDADES = 50;
     const State = {
         centroId: null,
         edicionId: null,
-        instalacionId: null,
+        instalacionIds: new Set(),
         instalaciones: [],
         actividades: [],
         selectedActividades: new Set(),
@@ -546,19 +590,19 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
             State.centroId = this.value;
             State.edicionId = null;
             document.getElementById('reportEditionControl').hidden = true;
-            State.instalacionId = null;
+            State.instalacionIds.clear();
             State.selectedActividades.clear();
             State.actividades = [];
-            
+
             // Resetear selectores dependientes
-            const instalacionSelect = document.getElementById('instalacion-select');
-            instalacionSelect.innerHTML = '<option value="">-- Selecciona una instalación --</option>';
+            document.getElementById('instalaciones-lista').innerHTML = '<p class="resumen-vacio">Selecciona un centro para ver sus instalaciones</p>';
+            actualizarBotonInstalaciones();
             document.getElementById('actividades-grid').innerHTML = `
                 <div class="empty-actividades">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
                     </svg>
-                    <p>Selecciona una instalación para ver sus actividades</p>
+                    <p>Selecciona al menos una instalación para ver sus actividades</p>
                 </div>
             `;
             
@@ -576,7 +620,7 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         document.getElementById('reportEditionSelect').addEventListener('change', async function() {
             State.edicionId = Number(this.value);
-            State.instalacionId = null;
+            State.instalacionIds.clear();
             State.actividades = [];
             State.selectedActividades.clear();
             document.getElementById('step-actividades').classList.add('step-disabled');
@@ -585,21 +629,8 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
             await cargarInstalaciones();
             actualizarUI();
         });
-        // Cambio de instalación
-        document.getElementById('instalacion-select').addEventListener('change', async function() {
-            State.instalacionId = this.value;
-            State.selectedActividades.clear();
-            
-            if (State.instalacionId) {
-                await cargarActividades();
-                document.getElementById('step-actividades').classList.remove('step-disabled');
-            } else {
-                document.getElementById('step-actividades').classList.add('step-disabled');
-                document.getElementById('step-fechas').classList.add('step-disabled');
-            }
-            
-            actualizarUI();
-        });
+        // Marcar o desmarcar instalaciones
+        document.getElementById('instalaciones-lista').addEventListener('change', cambiarInstalaciones);
         
         // Búsqueda de actividades
         document.getElementById('buscar-actividades').addEventListener('input', function() {
@@ -634,9 +665,9 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     // ====== Cargar instalaciones ======
     async function cargarInstalaciones() {
-        const select = document.getElementById('instalacion-select');
-        select.innerHTML = '<option value="">Cargando...</option>';
-        
+        const lista = document.getElementById('instalaciones-lista');
+        lista.innerHTML = '<p class="resumen-vacio">Cargando...</p>';
+
         try {
             const resp = await fetch(`api/informes/instalaciones.php?centro_id=${State.centroId}&edicion_id=${State.edicionId ?? ''}`);
             const data = await resp.json();
@@ -655,69 +686,120 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 }));
                 editionSelect.value = String(State.edicionId ?? '');
                 document.getElementById('reportEditionControl').hidden = (data.ediciones || []).length < 2;
-                select.innerHTML = '<option value="">-- Selecciona una instalación --</option>';
-                State.instalaciones.forEach(inst => {
-                    select.innerHTML += `<option value="${inst.id}">${escapeHtml(inst.nombre)}</option>`;
-                });
+                if (State.instalaciones.length) {
+                    lista.innerHTML = State.instalaciones.map(inst => `
+                        <label class="instalacion-chip"><input type="checkbox" value="${inst.id}">${escapeHtml(inst.nombre)}</label>
+                    `).join('');
+                } else {
+                    lista.innerHTML = '<p class="resumen-vacio">Este centro no tiene instalaciones con actividades</p>';
+                }
             } else {
-                select.innerHTML = '<option value="">Error al cargar</option>';
+                lista.innerHTML = '<p class="resumen-vacio">Error al cargar las instalaciones</p>';
             }
         } catch (err) {
             console.error(err);
-            select.innerHTML = '<option value="">Error de conexión</option>';
+            lista.innerHTML = '<p class="resumen-vacio">Error de conexión</p>';
         }
+        actualizarBotonInstalaciones();
+    }
+
+    // ====== Instalaciones marcadas ======
+    async function cambiarInstalaciones() {
+        const inputs = [...document.querySelectorAll('#instalaciones-lista input')];
+        inputs.forEach(i => i.closest('.instalacion-chip').classList.toggle('checked', i.checked));
+        State.instalacionIds = new Set(inputs.filter(i => i.checked).map(i => Number(i.value)));
+        actualizarBotonInstalaciones();
+
+        if (State.instalacionIds.size) {
+            await cargarActividades();
+            document.getElementById('step-actividades').classList.remove('step-disabled');
+        } else {
+            actividadesPeticion++;
+            State.actividades = [];
+            State.selectedActividades.clear();
+            document.getElementById('actividades-grid').innerHTML = '<div class="empty-actividades"><p>Selecciona al menos una instalación para ver sus actividades</p></div>';
+            document.getElementById('step-actividades').classList.add('step-disabled');
+            document.getElementById('step-fechas').classList.add('step-disabled');
+        }
+        actualizarUI();
+    }
+
+    function seleccionarTodasInstalaciones() {
+        const inputs = [...document.querySelectorAll('#instalaciones-lista input')];
+        const todas = inputs.length > 0 && inputs.every(i => i.checked);
+        inputs.forEach(i => { i.checked = !todas; });
+        cambiarInstalaciones();
+    }
+
+    function actualizarBotonInstalaciones() {
+        const inputs = [...document.querySelectorAll('#instalaciones-lista input')];
+        const marcadas = inputs.filter(i => i.checked).length;
+        const btn = document.getElementById('btn-todas-instalaciones');
+        btn.disabled = inputs.length === 0;
+        btn.textContent = inputs.length > 0 && marcadas === inputs.length ? 'Quitar todas' : '✓ Todas';
+        document.getElementById('instalaciones-info').textContent = marcadas ? `${marcadas} de ${inputs.length} seleccionadas` : '';
     }
 
     // ====== Cargar actividades ======
+    let actividadesPeticion = 0;
     async function cargarActividades() {
         const grid = document.getElementById('actividades-grid');
+        const peticion = ++actividadesPeticion;
         grid.innerHTML = '<div class="empty-actividades"><p>Cargando actividades...</p></div>';
-        
+
         try {
-            const resp = await fetch(`api/informes/actividades.php?instalacion_id=${State.instalacionId}&edicion_id=${State.edicionId ?? ''}`);
-            const data = await resp.json();
-            
-            if (data.success) {
-                State.actividades = data.data || [];
+            // Una petición por instalación, en el orden de la lista
+            const ids = State.instalaciones.map(i => i.id).filter(id => State.instalacionIds.has(id));
+            const respuestas = await Promise.all(ids.map(id =>
+                fetch(`api/informes/actividades.php?instalacion_id=${id}&edicion_id=${State.edicionId ?? ''}`).then(r => r.json())
+            ));
+            if (peticion !== actividadesPeticion) return;
+
+            if (respuestas.every(d => d.success)) {
+                State.actividades = respuestas.flatMap(d => d.data || []);
+                // Se mantiene lo ya marcado de las instalaciones que siguen elegidas
+                const disponibles = new Set(State.actividades.map(a => a.id));
+                for (const id of [...State.selectedActividades]) {
+                    if (!disponibles.has(id)) State.selectedActividades.delete(id);
+                }
                 renderActividades();
             } else {
                 grid.innerHTML = '<div class="empty-actividades"><p>Error al cargar actividades</p></div>';
             }
         } catch (err) {
+            if (peticion !== actividadesPeticion) return;
             console.error(err);
             grid.innerHTML = '<div class="empty-actividades"><p>Error de conexión</p></div>';
         }
     }
 
-    // ====== Renderizar actividades ======
-    function renderActividades() {
-        const grid = document.getElementById('actividades-grid');
-        
-        // Filtrar actividades
-        let actividades = State.actividades.filter(a => {
-            // Filtro de búsqueda
+    // Actividades que pasan la búsqueda y los filtros
+    function actividadesVisibles() {
+        return State.actividades.filter(a => {
+            // Filtro de búsqueda (también por instalación)
             if (State.busqueda) {
-                const texto = `${a.nombre} ${a.grupo || ''} ${a.horario}`.toLowerCase();
+                const texto = `${a.nombre} ${a.grupo || ''} ${a.horario || ''} ${a.instalacion_nombre || ''}`.toLowerCase();
                 if (!texto.includes(State.busqueda)) return false;
             }
-            
+
             // Filtro de estado
             if (State.filtroActual === 'activas' && a.finalizada) return false;
             if (State.filtroActual === 'finalizadas' && !a.finalizada) return false;
-            
-            // Filtro de fechas de la actividad
-            if (State.filtroFechaDesde && a.fecha_fin) {
-                // La actividad debe terminar después o en la fecha "desde"
-                if (a.fecha_fin < State.filtroFechaDesde) return false;
-            }
-            if (State.filtroFechaHasta && a.fecha_inicio) {
-                // La actividad debe empezar antes o en la fecha "hasta"
-                if (a.fecha_inicio > State.filtroFechaHasta) return false;
-            }
-            
+
+            // Filtro de fechas de la actividad: debe terminar después de «desde» y empezar antes de «hasta»
+            if (State.filtroFechaDesde && a.fecha_fin && a.fecha_fin < State.filtroFechaDesde) return false;
+            if (State.filtroFechaHasta && a.fecha_inicio && a.fecha_inicio > State.filtroFechaHasta) return false;
+
             return true;
         });
-        
+    }
+
+    // ====== Renderizar actividades ======
+    function renderActividades() {
+        const grid = document.getElementById('actividades-grid');
+        const actividades = actividadesVisibles();
+        const variasInstalaciones = State.instalacionIds.size > 1;
+
         if (actividades.length === 0) {
             grid.innerHTML = `
                 <div class="empty-actividades">
@@ -743,6 +825,7 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         </svg>
                     </div>
                     <div class="actividad-info">
+                        ${variasInstalaciones ? `<div class="actividad-instalacion">${escapeHtml(a.instalacion_nombre)}</div>` : ''}
                         <div class="actividad-nombre">${escapeHtml(a.nombre)}${a.grupo ? ' <span style="color: var(--admin-primary); font-weight: 500;">(' + escapeHtml(a.grupo) + ')</span>' : ''}</div>
                         <div class="actividad-meta">
                             <span>📅 ${fechaInfo}</span>
@@ -786,8 +869,8 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if (State.selectedActividades.has(id)) {
             State.selectedActividades.delete(id);
         } else {
-            if (State.selectedActividades.size >= 10) {
-                showNotification('Máximo 10 actividades permitidas', 'warning');
+            if (State.selectedActividades.size >= MAX_ACTIVIDADES) {
+                showNotification(`Máximo ${MAX_ACTIVIDADES} actividades`, 'warning');
                 return;
             }
             State.selectedActividades.add(id);
@@ -821,26 +904,15 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         renderActividades();
     }
     
-    // Seleccionar todas las actividades visibles (respetando filtros y límite de 10)
+    // Seleccionar todas las actividades visibles (respetando filtros y el límite)
     function seleccionarTodasVisibles() {
-        // Obtener actividades visibles aplicando los mismos filtros que renderActividades
-        const visibles = State.actividades.filter(a => {
-            if (State.busqueda) {
-                const texto = `${a.nombre} ${a.grupo || ''} ${a.horario}`.toLowerCase();
-                if (!texto.includes(State.busqueda)) return false;
-            }
-            if (State.filtroActual === 'activas' && a.finalizada) return false;
-            if (State.filtroActual === 'finalizadas' && !a.finalizada) return false;
-            if (State.filtroFechaDesde && a.fecha_fin && a.fecha_fin < State.filtroFechaDesde) return false;
-            if (State.filtroFechaHasta && a.fecha_inicio && a.fecha_inicio > State.filtroFechaHasta) return false;
-            return true;
-        });
-        
-        // Añadir hasta el límite de 10
+        const visibles = actividadesVisibles();
+
         let added = 0;
         for (const a of visibles) {
-            if (State.selectedActividades.size >= 10) {
-                showNotification(`Se han seleccionado 10 actividades (máximo)`, 'warning');
+            if (State.selectedActividades.has(a.id)) continue;
+            if (State.selectedActividades.size >= MAX_ACTIVIDADES) {
+                showNotification(`Se han seleccionado ${MAX_ACTIVIDADES} actividades (máximo)`, 'warning');
                 break;
             }
             if (!State.selectedActividades.has(a.id)) {
@@ -1020,6 +1092,9 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         const g = data.global;
         const asistencia = data.actividades.filter(a => a.tipo_control !== 'aforo');
         const aforo = data.actividades.filter(a => a.tipo_control === 'aforo');
+        // Con varias instalaciones, cada actividad lleva debajo el nombre de la suya
+        const variasInst = new Set(data.actividades.map(a => a.instalacion)).size > 1;
+        const nombre = a => escapeHtml(a.nombre) + (variasInst ? `<span class="resumen-inst">${escapeHtml(a.instalacion)}</span>` : '');
         let html = '';
         if (asistencia.length) {
             html += `
@@ -1035,58 +1110,65 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         <div class="resumen-kpi-help">sobre los inscritos</div>
                     </div>
                     <div class="resumen-kpi">
-                        <div class="resumen-kpi-label">% sobre plazas</div>
-                        <div class="resumen-kpi-value">${fmtPct(g.pct_plazas)}</div>
-                        <div class="resumen-kpi-help">sobre las plazas máximas</div>
+                        <div class="resumen-kpi-label">% ocupación</div>
+                        <div class="resumen-kpi-value">${fmtPct(g.pct_ocupacion)}</div>
+                        <div class="resumen-kpi-help">inscritos sobre plazas</div>
                     </div>
                 </div>`;
         }
         html += '<div class="resumen-tabla-wrap"><table class="resumen-tabla">';
         if (asistencia.length) {
-            html += `<thead><tr><th>Actividad</th><th>Plazas máx.</th><th>Inscritos</th><th>Días con datos</th><th>Total asistentes</th><th>Media</th><th>% asistencia</th><th>% sobre plazas</th></tr></thead><tbody>`;
+            html += `<thead><tr><th>Actividad</th><th>Plazas máx.</th><th>Inscritos</th><th>Días con datos</th><th>Total asistentes</th><th>Media</th><th>% asistencia</th><th>% ocupación</th></tr></thead><tbody>`;
             for (const a of asistencia) {
-                html += `<tr><td>${escapeHtml(a.nombre)}</td><td>${a.plazas_max ?? '—'}</td><td>${fmtNum(a.inscritos_media)}</td><td>${a.dias}</td><td>${a.total}</td><td>${fmtNum(a.media)}</td><td>${fmtPct(a.pct_asistencia)}</td><td>${fmtPct(a.pct_plazas)}</td></tr>`;
+                html += `<tr><td>${nombre(a)}</td><td>${a.plazas_max ?? '—'}</td><td>${fmtNum(a.inscritos_media)}</td><td>${a.dias}</td><td>${a.total}</td><td>${fmtNum(a.media)}</td><td>${fmtPct(a.pct_asistencia)}</td><td>${fmtPct(a.pct_ocupacion)}</td></tr>`;
             }
             html += '</tbody>';
         }
         if (aforo.length) {
             html += `<tbody><tr class="resumen-sub"><th colspan="8">Actividades de aforo</th></tr>
-                <tr><th>Actividad</th><th>Plazas máx.</th><th></th><th>Días con datos</th><th>Total personas</th><th>Media por recuento</th><th></th><th>% sobre plazas</th></tr>`;
+                <tr><th>Actividad</th><th>Plazas máx.</th><th></th><th>Días con datos</th><th>Total personas</th><th>Media por recuento</th><th></th><th>% ocupación</th></tr>`;
             for (const a of aforo) {
-                html += `<tr><td>${escapeHtml(a.nombre)}</td><td>${a.plazas_max ?? '—'}</td><td></td><td>${a.dias}</td><td>${a.total}</td><td>${fmtNum(a.media)}</td><td></td><td>${fmtPct(a.pct_plazas)}</td></tr>`;
+                html += `<tr><td>${nombre(a)}</td><td>${a.plazas_max ?? '—'}</td><td></td><td>${a.dias}</td><td>${a.total}</td><td>${fmtNum(a.media)}</td><td></td><td>${fmtPct(a.pct_ocupacion)}</td></tr>`;
             }
             html += '</tbody>';
         }
         html += '</table></div>';
         const notas = [];
         const sinPlazas = data.actividades.filter(a => !a.plazas_max).length;
-        if (sinPlazas) notas.push(`${sinPlazas === 1 ? '1 actividad no tiene' : sinPlazas + ' actividades no tienen'} plazas máximas: su % sobre plazas sale vacío (se indican al editar la actividad).`);
-        notas.push('Inscritos = media de inscritos en los días con lista. % asistencia = asistentes / inscritos de cada día.');
+        if (sinPlazas) notas.push(`${sinPlazas === 1 ? '1 actividad no tiene' : sinPlazas + ' actividades no tienen'} plazas máximas: su % ocupación sale vacío (se indican al editar la actividad).`);
+        notas.push('Inscritos = media de inscritos en los días con lista. % asistencia = asistentes / inscritos de cada día. % ocupación = inscritos / plazas máximas (en aforo, media por recuento / aforo máximo).');
         html += notas.map(n => `<p class="resumen-nota">${escapeHtml(n)}</p>`).join('');
         return html;
+    }
+
+    // Pide un Excel al servidor y lo descarga. Devuelve true si ha ido bien.
+    async function descargarExcel(url, params, nombrePorDefecto) {
+        const resp = await fetch(url, { method: 'POST', body: params });
+        if (!resp.ok) {
+            showNotification((await resp.text()) || 'No se pudo generar el Excel', 'error');
+            return false;
+        }
+        const blob = await resp.blob();
+        const disp = resp.headers.get('Content-Disposition') || '';
+        const nombre = (disp.match(/filename="([^"]+)"/) || [])[1] || nombrePorDefecto;
+        const enlace = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = enlace;
+        a.download = nombre;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(enlace), 1000);
+        return true;
     }
 
     async function descargarResumen() {
         const btn = document.getElementById('btn-resumen');
         btn.disabled = true;
         try {
-            const resp = await fetch('api/informes/resumen.php', { method: 'POST', body: resumenParams('xlsx') });
-            if (!resp.ok) {
-                showNotification((await resp.text()) || 'No se pudo generar el resumen', 'error');
-                return;
+            if (await descargarExcel('api/informes/resumen.php', resumenParams('xlsx'), 'Resumen_asistencia.xlsx')) {
+                showNotification('Resumen descargado', 'success');
             }
-            const blob = await resp.blob();
-            const disp = resp.headers.get('Content-Disposition') || '';
-            const nombre = (disp.match(/filename="([^"]+)"/) || [])[1] || 'Resumen_asistencia.xlsx';
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = nombre;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-            showNotification('Resumen descargado', 'success');
         } catch (err) {
             console.error(err);
             showNotification('Error al generar el resumen', 'error');
@@ -1095,18 +1177,15 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
     }
 
-    // ====== Generar informes ======
+    // ====== Generar informes: un solo Excel con las listas de todas las actividades ======
     async function generarInformes() {
-        const fechaInicio = document.getElementById('fecha-inicio').value;
-        const fechaFin = document.getElementById('fecha-fin').value;
-        const actividadIds = Array.from(State.selectedActividades);
-        
-        if (actividadIds.length === 0) {
+        if (State.selectedActividades.size === 0) {
             showNotification('Selecciona al menos una actividad', 'error');
             return;
         }
         
         const btn = document.getElementById('btn-generar');
+        const textoBoton = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = `
             <svg class="loading-spinner" width="20" height="20" viewBox="0 0 24 24">
@@ -1116,53 +1195,18 @@ $centros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         `;
         
         try {
-            // Generar cada informe
-            for (const actividadId of actividadIds) {
-                await descargarInforme(actividadId, fechaInicio, fechaFin);
-                // Pequeña pausa entre descargas para no saturar
-                await new Promise(r => setTimeout(r, 500));
+            const params = resumenParams('xlsx');
+            if (await descargarExcel('api/informes/generar.php', params, 'Asistencias.xlsx')) {
+                const n = State.selectedActividades.size;
+                showNotification(n === 1 ? 'Informe descargado' : `Informe de ${n} actividades descargado`, 'success');
             }
-            
-            showNotification(`${actividadIds.length} informe(s) generado(s) correctamente`, 'success');
         } catch (err) {
             console.error(err);
-            showNotification('Error al generar informes', 'error');
+            showNotification('Error al generar el informe', 'error');
         } finally {
-            btn.disabled = false;
-            btn.innerHTML = `
-                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-                Generar Informes
-            `;
+            btn.innerHTML = textoBoton;
             validarFormulario();
         }
-    }
-
-    async function descargarInforme(actividadId, fechaInicio, fechaFin) {
-        // Crear formulario oculto para la descarga
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = 'api/informes/generar.php';
-        form.style.display = 'none';
-        
-        const campos = {
-            actividad_id: actividadId,
-            fecha_inicio: fechaInicio,
-            fecha_fin: fechaFin
-        };
-        
-        for (const [key, value] of Object.entries(campos)) {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = key;
-            input.value = value;
-            form.appendChild(input);
-        }
-        
-        document.body.appendChild(form);
-        form.submit();
-        document.body.removeChild(form);
     }
 
     // ====== Utilidades ======

@@ -6,11 +6,12 @@ declare(strict_types=1);
  * Resumen de asistencia: media de asistentes y porcentajes por actividad.
  *
  * - % asistencia     = asistentes / suma de inscritos vigentes de cada día con lista.
- * - % sobre plazas   = asistentes / (plazas máximas × días con lista).
- * - Aforo: el día suma los recuentos; % sobre plazas = media por recuento / plazas máximas.
+ * - % ocupación      = inscritos (media de los días con lista) / plazas máximas.
+ * - Aforo: el día suma los recuentos; % ocupación = media por recuento / plazas máximas.
  */
 
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -80,26 +81,27 @@ function informeResumenMetricas(array $actividad, ?string $mes = null): array
             'total' => $total,
             'recuentos' => $recuentos,
             'media' => $media,
-            'pct_plazas' => ($media !== null && $plazas) ? $media / $plazas : null,
+            'pct_ocupacion' => ($media !== null && $plazas) ? $media / $plazas : null,
         ];
     }
 
     $total = array_sum(array_column($dias, 'asistentes'));
     $sumaInscritos = array_sum(array_column($dias, 'inscritos'));
+    $inscritos = $numDias > 0 ? $sumaInscritos / $numDias : null;
     return [
         'dias' => $numDias,
         'total' => $total,
-        'inscritos_media' => $numDias > 0 ? $sumaInscritos / $numDias : null,
+        'inscritos_media' => $inscritos,
         'media' => $numDias > 0 ? $total / $numDias : null,
         'pct_asistencia' => $sumaInscritos > 0 ? $total / $sumaInscritos : null,
-        'pct_plazas' => ($numDias > 0 && $plazas) ? $total / ($plazas * $numDias) : null,
+        'pct_ocupacion' => ($inscritos !== null && $plazas) ? $inscritos / $plazas : null,
     ];
 }
 
-/** Totales de varias actividades de asistencia (mismas fórmulas que la fila «Total» del Excel). */
+/** Totales de varias actividades de asistencia (el aforo no se mezcla). */
 function informeResumenGlobal(array $actividades): array
 {
-    $total = $dias = $sumaInscritos = $totalConPlazas = $capacidad = 0;
+    $total = $dias = $sumaInscritos = $inscritosConPlazas = $plazas = 0;
     $sinPlazas = 0;
     foreach ($actividades as $a) {
         if ($a['tipo_control'] === 'aforo') continue;
@@ -107,11 +109,11 @@ function informeResumenGlobal(array $actividades): array
         $total += $m['total'];
         $dias += $m['dias'];
         $sumaInscritos += array_sum(array_column($a['dias'], 'inscritos'));
-        if ($a['plazas_max']) {
-            $totalConPlazas += $m['total'];
-            $capacidad += $a['plazas_max'] * $m['dias'];
-        } else {
+        if (!$a['plazas_max']) {
             $sinPlazas++;
+        } elseif ($m['inscritos_media'] !== null) {
+            $inscritosConPlazas += $m['inscritos_media'];
+            $plazas += $a['plazas_max'];
         }
     }
     return [
@@ -119,7 +121,7 @@ function informeResumenGlobal(array $actividades): array
         'dias' => $dias,
         'media' => $dias > 0 ? $total / $dias : null,
         'pct_asistencia' => $sumaInscritos > 0 ? $total / $sumaInscritos : null,
-        'pct_plazas' => $capacidad > 0 ? $totalConPlazas / $capacidad : null,
+        'pct_ocupacion' => $plazas > 0 ? $inscritosConPlazas / $plazas : null,
         'sin_plazas' => $sinPlazas,
     ];
 }
@@ -128,11 +130,16 @@ function informeResumenGlobal(array $actividades): array
  * Carga las actividades con sus datos diarios. Comprueba que el admin tenga acceso a todas.
  * @return array<int, array> actividades en el orden instalación / nombre / grupo
  */
-function informeResumenCargar(PDO $pdo, array $ids, string $desde, string $hasta, ?int $adminId): array
+/**
+ * Valida la selección (actividades y fechas) de un informe. Devuelve los ids limpios.
+ */
+function informeResumenValidar(array $ids, string $desde, string $hasta): array
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $ids), fn($id) => $id > 0)));
     if (!$ids) throw new DomainException('Selecciona al menos una actividad.');
-    if (count($ids) > INFORME_RESUMEN_MAX_ACTIVIDADES) throw new DomainException('Demasiadas actividades seleccionadas.');
+    if (count($ids) > INFORME_RESUMEN_MAX_ACTIVIDADES) {
+        throw new DomainException('Puedes elegir como máximo ' . INFORME_RESUMEN_MAX_ACTIVIDADES . ' actividades.');
+    }
     foreach ([$desde, $hasta] as $fecha) {
         $d = DateTimeImmutable::createFromFormat('!Y-m-d', $fecha);
         if (!$d || $d->format('Y-m-d') !== $fecha) throw new DomainException('Fecha inválida.');
@@ -141,6 +148,25 @@ function informeResumenCargar(PDO $pdo, array $ids, string $desde, string $hasta
     if (count(informeResumenMeses($desde, $hasta)) > INFORME_RESUMEN_MAX_MESES) {
         throw new DomainException('El periodo no puede superar ' . INFORME_RESUMEN_MAX_MESES . ' meses.');
     }
+    return $ids;
+}
+
+/** Comprueba que el admin (null = superadmin) tenga asignados todos los centros de las actividades. */
+function informeResumenPermisos(PDO $pdo, array $rows, ?int $adminId): void
+{
+    if ($adminId === null) return;
+    $centros = array_values(array_unique(array_map(fn($r) => (int) $r['centro_id'], $rows)));
+    $inC = implode(',', array_fill(0, count($centros), '?'));
+    $acc = $pdo->prepare("SELECT COUNT(DISTINCT centro_id) FROM admin_asignaciones WHERE admin_id = ? AND centro_id IN ($inC)");
+    $acc->execute(array_merge([$adminId], $centros));
+    if ((int) $acc->fetchColumn() !== count($centros)) {
+        throw new RuntimeException('No tienes permisos para generar informes de este centro', 403);
+    }
+}
+
+function informeResumenCargar(PDO $pdo, array $ids, string $desde, string $hasta, ?int $adminId): array
+{
+    $ids = informeResumenValidar($ids, $desde, $hasta);
 
     $in = implode(',', array_fill(0, count($ids), '?'));
     $stmt = $pdo->prepare("
@@ -155,16 +181,7 @@ function informeResumenCargar(PDO $pdo, array $ids, string $desde, string $hasta
     $stmt->execute($ids);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     if (count($rows) !== count($ids)) throw new DomainException('Alguna actividad no existe.');
-
-    if ($adminId !== null) {
-        $centros = array_values(array_unique(array_map(fn($r) => (int) $r['centro_id'], $rows)));
-        $inC = implode(',', array_fill(0, count($centros), '?'));
-        $acc = $pdo->prepare("SELECT COUNT(DISTINCT centro_id) FROM admin_asignaciones WHERE admin_id = ? AND centro_id IN ($inC)");
-        $acc->execute(array_merge([$adminId], $centros));
-        if ((int) $acc->fetchColumn() !== count($centros)) {
-            throw new RuntimeException('No tienes permisos para generar informes de este centro', 403);
-        }
-    }
+    informeResumenPermisos($pdo, $rows, $adminId);
 
     $actividades = [];
     foreach ($rows as $r) {
@@ -264,259 +281,101 @@ function informeResumenEstilos(): array
         'calc' => $borde + ['fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F1F5F9']], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]],
         'total' => $borde + ['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FEF3C7']], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]],
         'finde' => ['fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F8FAFC']]],
+        'sin_dia' => ['fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E2E8F0']]],
+        'mes' => ['font' => ['bold' => true, 'size' => 12], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E2E8F0']]],
     ];
 }
 
 /**
- * Genera el libro: una hoja por mes (asistencia), «Resumen» y, si hay actividades de aforo, «Aforo».
- * Las columnas calculadas llevan fórmulas para que se recalculen si se corrige un dato a mano.
+ * Genera el libro del resumen: una pestaña por mes, cada una con UNA tabla limpia
+ * (una sola fila de cabecera, una fila por actividad/grupo, sin títulos, totales ni celdas
+ * combinadas) para que se puedan hacer tablas dinámicas directamente.
+ *
+ * Columnas: Instalación | Actividad | Grupo | Tipo | Plazas | Inscritos | días 1-31 |
+ *           Total | Días con datos | Media | % asistencia | % ocupación
+ * - % asistencia = total / (inscritos × días con datos), con inscritos = media de inscritos vigentes
+ *   de los días con lista (equivale a asistentes / suma de inscritos de cada día).
+ * - % ocupación = inscritos / plazas. En aforo: media por recuento / aforo máximo.
+ * Las filas de asistencia llevan fórmulas para que se recalculen si se corrige un dato a mano.
  */
 function informeResumenExcel(array $actividades, string $desde, string $hasta): Spreadsheet
 {
     $e = informeResumenEstilos();
     $book = new Spreadsheet();
     $book->removeSheetByIndex(0);
-    $asistencia = array_values(array_filter($actividades, fn($a) => $a['tipo_control'] !== 'aforo'));
-    $aforo = array_values(array_filter($actividades, fn($a) => $a['tipo_control'] === 'aforo'));
-    $centro = implode(', ', array_unique(array_column($actividades, 'centro_nombre')));
-    $instalaciones = implode(', ', array_unique(array_column($actividades, 'instalacion_nombre')));
-    $periodo = 'Periodo: ' . date('d/m/Y', strtotime($desde)) . ' a ' . date('d/m/Y', strtotime($hasta));
+    $col = 'informeResumenCol';
     $pct = '0.0%';
     $dec = '0.0';
-    $letras = [1 => 'L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
-    // Posición de cada actividad en cada hoja mensual, para las fórmulas del resumen.
-    $refs = [];
-    $meses = informeResumenMeses($desde, $hasta);
+    $c0 = 7;                                   // G = día 1
+    $first = $col($c0);
+    $L = $col($c0 + 30);                       // AK = día 31
+    [$T, $D, $M, $PA, $PO] = array_map($col, range($c0 + 31, $c0 + 35));
+    $cabecera = ['Instalación', 'Actividad', 'Grupo', 'Tipo', 'Plazas', 'Inscritos'];
+    $calculadas = ['Total', 'Días con datos', 'Media', '% asistencia', '% ocupación'];
 
-    if ($asistencia) {
-        foreach ($meses as $mes) {
-            $sheet = $book->createSheet();
-            $titulo = informeResumenHojaTitulo(informeResumenMesNombre($mes));
-            $sheet->setTitle($titulo);
-            $diasMes = (int) date('t', strtotime("$mes-01"));
-            $c0 = 5; // primera columna de días
-            $cTotal = $c0 + $diasMes;
-            [$L, $T, $D, $M, $PA, $PP] = array_map('informeResumenCol', [$c0 + $diasMes - 1, $cTotal, $cTotal + 1, $cTotal + 2, $cTotal + 3, $cTotal + 4]);
-            $first = informeResumenCol($c0);
-
-            $sheet->setCellValue('A1', 'CONTROL DE ASISTENCIA POR GRUPO — ' . mb_strtoupper(informeResumenMesNombre($mes)));
-            $sheet->setCellValue('A2', "$centro · $instalaciones · $periodo");
-            $sheet->getStyle('A1')->applyFromArray($e['titulo']);
-            $sheet->getStyle('A2')->applyFromArray($e['sub']);
-            $sheet->mergeCells("A1:{$PP}1");
-            $sheet->mergeCells("A2:{$PP}2");
-
-            $cab = ['Instalación', 'Actividad / grupo', 'Plazas máx.', 'Plazas ocupadas'];
-            foreach ($cab as $i => $t) $sheet->setCellValue(informeResumenCol($i + 1) . '4', $t);
-            for ($d = 1; $d <= $diasMes; $d++) {
-                $col = informeResumenCol($c0 + $d - 1);
-                $n = (int) date('N', strtotime(sprintf('%s-%02d', $mes, $d)));
-                $sheet->setCellValue($col . '3', $letras[$n]);
-                $sheet->setCellValue($col . '4', $d);
-                $sheet->getColumnDimension($col)->setWidth(4.5);
-                if ($n >= 6) $sheet->getStyle("{$col}3:{$col}" . (5 + count($asistencia)))->applyFromArray($e['finde']);
-            }
-            foreach (['Total asistentes', 'Días con datos', 'Media asistentes', '% asistencia', '% sobre plazas'] as $i => $t) {
-                $sheet->setCellValue(informeResumenCol($cTotal + $i) . '4', $t);
-            }
-            $sheet->getStyle("{$first}3:{$L}3")->getFont()->setSize(8)->getColor()->setRGB('64748B');
-            $sheet->getStyle("{$first}3:{$L}3")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("A4:{$PP}4")->applyFromArray($e['cabecera']);
-            $sheet->getRowDimension(4)->setRowHeight(30);
-
-            $row = 5;
-            foreach ($asistencia as $a) {
-                $m = informeResumenMetricas($a, $mes);
-                $sheet->setCellValue("A$row", $a['instalacion_nombre']);
-                $sheet->setCellValue("B$row", informeResumenNombre($a));
-                if ($a['plazas_max']) $sheet->setCellValue("C$row", $a['plazas_max']);
-                if ($m['inscritos_media'] !== null) $sheet->setCellValue("D$row", $m['inscritos_media']);
-                foreach ($a['dias'] as $fecha => $dia) {
-                    if (strpos($fecha, $mes) !== 0) continue;
-                    $sheet->setCellValue(informeResumenCol($c0 + (int) substr($fecha, 8, 2) - 1) . $row, $dia['asistentes']);
-                }
-                $sheet->setCellValue("$T$row", "=SUM($first$row:$L$row)");
-                $sheet->setCellValue("$D$row", "=COUNT($first$row:$L$row)");
-                $sheet->setCellValue("$M$row", "=IF($D$row=0,\"\",$T$row/$D$row)");
-                $sheet->setCellValue("$PA$row", "=IF(OR(D$row=\"\",D$row=0,$D$row=0),\"\",$T$row/(D$row*$D$row))");
-                $sheet->setCellValue("$PP$row", "=IF(OR(C$row=\"\",C$row=0,$D$row=0),\"\",$T$row/(C$row*$D$row))");
-                $sheet->getStyle("A$row:B$row")->applyFromArray($e['texto']);
-                $sheet->getStyle("C$row:$L$row")->applyFromArray($e['celda']);
-                $sheet->getStyle("$T$row:$PP$row")->applyFromArray($e['calc']);
-                $refs[(int) $a['id']][] = ['hoja' => $titulo, 'fila' => $row, 'T' => $T, 'D' => $D];
-                $row++;
-            }
-            $last = $row - 1;
-            $sheet->setCellValue("A$row", 'Total');
-            $sheet->setCellValue("$T$row", "=SUM({$T}5:$T$last)");
-            $sheet->setCellValue("$D$row", "=SUM({$D}5:$D$last)");
-            $sheet->setCellValue("$M$row", "=IF($D$row=0,\"\",$T$row/$D$row)");
-            $sheet->setCellValue("$PA$row", "=IF(SUMPRODUCT(D5:D$last,{$D}5:$D$last)=0,\"\",$T$row/SUMPRODUCT(D5:D$last,{$D}5:$D$last))");
-            $sheet->setCellValue("$PP$row", "=IF(SUMPRODUCT(C5:C$last,{$D}5:$D$last)=0,\"\",SUMPRODUCT((C5:C$last>0)*{$T}5:$T$last)/SUMPRODUCT(C5:C$last,{$D}5:$D$last))");
-            $sheet->getStyle("A$row:$PP$row")->applyFromArray($e['total']);
-            $sheet->getStyle("A$row")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-
-            $sheet->getStyle("D5:D$row")->getNumberFormat()->setFormatCode($dec);
-            $sheet->getStyle("{$M}5:$M$row")->getNumberFormat()->setFormatCode($dec);
-            $sheet->getStyle("{$PA}5:$PP$row")->getNumberFormat()->setFormatCode($pct);
-            $sheet->getColumnDimension('A')->setWidth(22);
-            $sheet->getColumnDimension('B')->setWidth(34);
-            foreach (['C', 'D'] as $c) $sheet->getColumnDimension($c)->setWidth(10);
-            foreach ([$T, $D, $M, $PA, $PP] as $c) $sheet->getColumnDimension($c)->setWidth(11);
-            $sheet->freezePane('E5');
-        }
-    }
-
-    // Resumen de todo el periodo
-    $res = $book->createSheet(0);
-    $res->setTitle('Resumen');
-    $res->setCellValue('A1', 'RESUMEN DE ASISTENCIA');
-    $res->setCellValue('A2', "$centro · $instalaciones · $periodo");
-    $res->getStyle('A1')->applyFromArray($e['titulo']);
-    $res->getStyle('A2')->applyFromArray($e['sub']);
-    $res->mergeCells('A1:I1');
-    $res->mergeCells('A2:I2');
-    $row = 4;
-    if ($asistencia) {
-        $cab = ['Instalación', 'Actividad / grupo', 'Plazas máx.', 'Plazas ocupadas (media)', 'Días con datos', 'Total asistentes', 'Media asistentes', '% asistencia', '% sobre plazas'];
-        foreach ($cab as $i => $t) $res->setCellValue(informeResumenCol($i + 1) . $row, $t);
-        $res->getStyle("A$row:I$row")->applyFromArray($e['cabecera']);
-        $res->getRowDimension($row)->setRowHeight(30);
-        $first = ++$row;
-        foreach ($asistencia as $a) {
-            $res->setCellValue("A$row", $a['instalacion_nombre']);
-            $res->setCellValue("B$row", informeResumenNombre($a));
-            if ($a['plazas_max']) $res->setCellValue("C$row", $a['plazas_max']);
-            $sumT = $sumD = $sumOcup = [];
-            foreach ($refs[(int) $a['id']] ?? [] as $r) {
-                $h = "'" . str_replace("'", "''", $r['hoja']) . "'!";
-                $sumT[] = $h . $r['T'] . $r['fila'];
-                $sumD[] = $h . $r['D'] . $r['fila'];
-                $sumOcup[] = 'N(' . $h . 'D' . $r['fila'] . ')*' . $h . $r['D'] . $r['fila'];
-            }
-            $res->setCellValue("E$row", '=' . implode('+', $sumD));
-            $res->setCellValue("F$row", '=' . implode('+', $sumT));
-            // Columnas auxiliares (ocultas): suma de inscritos de los días, capacidad y asistentes con plazas.
-            $res->setCellValue("K$row", '=' . implode('+', $sumOcup));
-            $res->setCellValue("L$row", "=IF(N(C$row)=0,0,C$row*E$row)");
-            $res->setCellValue("M$row", "=IF(N(C$row)=0,0,F$row)");
-            $res->setCellValue("D$row", "=IF(E$row=0,\"\",K$row/E$row)");
-            $res->setCellValue("G$row", "=IF(E$row=0,\"\",F$row/E$row)");
-            $res->setCellValue("H$row", "=IF(OR(D$row=\"\",D$row=0),\"\",F$row/(D$row*E$row))");
-            $res->setCellValue("I$row", "=IF(OR(C$row=\"\",C$row=0,E$row=0),\"\",F$row/(C$row*E$row))");
-            $res->getStyle("A$row:B$row")->applyFromArray($e['texto']);
-            $res->getStyle("C$row:E$row")->applyFromArray($e['celda']);
-            $res->getStyle("F$row:I$row")->applyFromArray($e['calc']);
-            $row++;
-        }
-        $last = $row - 1;
-        $res->setCellValue("A$row", 'Total');
-        $res->setCellValue("E$row", "=SUM(E$first:E$last)");
-        $res->setCellValue("F$row", "=SUM(F$first:F$last)");
-        $res->setCellValue("G$row", "=IF(E$row=0,\"\",F$row/E$row)");
-        $res->setCellValue("H$row", "=IF(SUM(K$first:K$last)=0,\"\",F$row/SUM(K$first:K$last))");
-        $res->setCellValue("I$row", "=IF(SUM(L$first:L$last)=0,\"\",SUM(M$first:M$last)/SUM(L$first:L$last))");
-        foreach (['K', 'L', 'M'] as $c) $res->getColumnDimension($c)->setVisible(false);
-        $res->getStyle("A$row:I$row")->applyFromArray($e['total']);
-        $res->getStyle("A$row")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-        $res->getStyle("D$first:D$row")->getNumberFormat()->setFormatCode($dec);
-        $res->getStyle("G$first:G$row")->getNumberFormat()->setFormatCode($dec);
-        $res->getStyle("H$first:I$row")->getNumberFormat()->setFormatCode($pct);
-        $row += 2;
-    }
-    if ($aforo) {
-        $res->setCellValue("A$row", 'Actividades de aforo');
-        $res->getStyle("A$row")->getFont()->setBold(true);
-        $row++;
-        foreach (['Instalación', 'Actividad', 'Plazas máx.', 'Días con datos', 'Recuentos', 'Total personas', 'Media por recuento', '% sobre plazas'] as $i => $t) {
-            $res->setCellValue(informeResumenCol($i + 1) . $row, $t);
-        }
-        $res->getStyle("A$row:H$row")->applyFromArray($e['cabecera']);
-        $res->getRowDimension($row)->setRowHeight(30);
-        $first = ++$row;
-        foreach ($aforo as $a) {
-            $m = informeResumenMetricas($a);
-            $res->setCellValue("A$row", $a['instalacion_nombre']);
-            $res->setCellValue("B$row", informeResumenNombre($a));
-            if ($a['plazas_max']) $res->setCellValue("C$row", $a['plazas_max']);
-            $res->setCellValue("D$row", $m['dias']);
-            $res->setCellValue("E$row", $m['recuentos']);
-            $res->setCellValue("F$row", $m['total']);
-            $res->setCellValue("G$row", "=IF(E$row=0,\"\",F$row/E$row)");
-            $res->setCellValue("H$row", "=IF(OR(C$row=\"\",C$row=0,E$row=0),\"\",G$row/C$row)");
-            $res->getStyle("A$row:B$row")->applyFromArray($e['texto']);
-            $res->getStyle("C$row:F$row")->applyFromArray($e['celda']);
-            $res->getStyle("G$row:H$row")->applyFromArray($e['calc']);
-            $row++;
-        }
-        $res->getStyle("G$first:G$row")->getNumberFormat()->setFormatCode($dec);
-        $res->getStyle("H$first:H$row")->getNumberFormat()->setFormatCode($pct);
-        $row++;
-    }
-    $res->setCellValue("A$row", '% asistencia = asistentes / inscritos de cada día con lista. % sobre plazas = asistentes / (plazas máximas × días con datos). En aforo, % sobre plazas = media por recuento / plazas máximas.');
-    $res->getStyle("A$row")->applyFromArray($e['sub']);
-    $res->mergeCells("A$row:I$row");
-    $res->getStyle("A$row")->getAlignment()->setWrapText(true);
-    $res->getRowDimension($row)->setRowHeight(30);
-    $res->getColumnDimension('A')->setWidth(22);
-    $res->getColumnDimension('B')->setWidth(34);
-    foreach (range('C', 'I') as $c) $res->getColumnDimension($c)->setWidth(13);
-
-    // Aforo: una fila por actividad y mes
-    if ($aforo) {
+    foreach (informeResumenMeses($desde, $hasta) as $mes) {
         $sheet = $book->createSheet();
-        $sheet->setTitle('Aforo');
-        $sheet->setCellValue('A1', 'CONTROL DE AFORO — PERSONAS POR DÍA');
-        $sheet->setCellValue('A2', "$centro · $instalaciones · $periodo · cada día suma todos sus recuentos");
-        $sheet->getStyle('A1')->applyFromArray($e['titulo']);
-        $sheet->getStyle('A2')->applyFromArray($e['sub']);
-        $sheet->mergeCells("A1:AM1"); // 4 columnas + 31 días + 4 calculadas
-        $sheet->mergeCells("A2:AM2");
-        $c0 = 5;
-        $cT = $c0 + 31;
-        [$L, $T, $R, $M, $P] = array_map('informeResumenCol', [$c0 + 30, $cT, $cT + 1, $cT + 2, $cT + 3]);
-        $first = informeResumenCol($c0);
-        foreach (['Mes', 'Instalación', 'Actividad', 'Plazas máx.'] as $i => $t) $sheet->setCellValue(informeResumenCol($i + 1) . '4', $t);
-        for ($d = 1; $d <= 31; $d++) {
-            $sheet->setCellValue(informeResumenCol($c0 + $d - 1) . '4', $d);
-            $sheet->getColumnDimension(informeResumenCol($c0 + $d - 1))->setWidth(4.5);
-        }
-        foreach (['Total personas', 'Recuentos', 'Media por recuento', '% sobre plazas'] as $i => $t) $sheet->setCellValue(informeResumenCol($cT + $i) . '4', $t);
-        $sheet->getStyle("A4:{$P}4")->applyFromArray($e['cabecera']);
-        $sheet->getRowDimension(4)->setRowHeight(30);
-        $row = 5;
-        foreach ($meses as $mes) {
-            foreach ($aforo as $a) {
-                $m = informeResumenMetricas($a, $mes);
-                $sheet->setCellValue("A$row", informeResumenMesNombre($mes));
-                $sheet->setCellValue("B$row", $a['instalacion_nombre']);
-                $sheet->setCellValue("C$row", informeResumenNombre($a));
-                if ($a['plazas_max']) $sheet->setCellValue("D$row", $a['plazas_max']);
-                foreach ($a['dias'] as $fecha => $dia) {
-                    if (strpos($fecha, $mes) !== 0) continue;
-                    $sheet->setCellValue(informeResumenCol($c0 + (int) substr($fecha, 8, 2) - 1) . $row, $dia['personas']);
-                }
-                $sheet->setCellValue("$T$row", "=SUM($first$row:$L$row)");
-                $sheet->setCellValue("$R$row", $m['recuentos']);
-                $sheet->setCellValue("$M$row", "=IF($R$row=0,\"\",$T$row/$R$row)");
-                $sheet->setCellValue("$P$row", "=IF(OR(D$row=\"\",D$row=0,$R$row=0),\"\",$M$row/D$row)");
-                $sheet->getStyle("A$row:C$row")->applyFromArray($e['texto']);
-                $sheet->getStyle("D$row:$R$row")->applyFromArray($e['celda']);
-                $sheet->getStyle("$T$row")->applyFromArray($e['calc']);
-                $sheet->getStyle("$M$row:$P$row")->applyFromArray($e['calc']);
-                $row++;
-            }
-        }
-        $sheet->getStyle("{$M}5:$M$row")->getNumberFormat()->setFormatCode($dec);
-        $sheet->getStyle("{$P}5:$P$row")->getNumberFormat()->setFormatCode($pct);
-        $sheet->getColumnDimension('A')->setWidth(17);
-        $sheet->getColumnDimension('B')->setWidth(22);
-        $sheet->getColumnDimension('C')->setWidth(26);
-        foreach (['D', $T, $R, $M, $P] as $c) $sheet->getColumnDimension($c)->setWidth(11);
-        $sheet->freezePane('E5');
-    }
+        $sheet->setTitle(informeResumenHojaTitulo(informeResumenMesNombre($mes)));
+        $diasMes = (int) date('t', strtotime("$mes-01"));
 
+        foreach ($cabecera as $i => $t) $sheet->setCellValue($col($i + 1) . '1', $t);
+        for ($d = 1; $d <= 31; $d++) $sheet->setCellValue($col($c0 + $d - 1) . '1', $d);
+        foreach ($calculadas as $i => $t) $sheet->setCellValue($col($c0 + 31 + $i) . '1', $t);
+        $sheet->getStyle("A1:{$PO}1")->applyFromArray($e['cabecera']);
+        $sheet->getRowDimension(1)->setRowHeight(30);
+
+        $row = 2;
+        foreach ($actividades as $a) {
+            $aforo = $a['tipo_control'] === 'aforo';
+            $m = informeResumenMetricas($a, $mes);
+            $sheet->setCellValueExplicit("A$row", (string) $a['instalacion_nombre'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("B$row", (string) $a['nombre'], DataType::TYPE_STRING);
+            if ($a['grupo'] !== null && $a['grupo'] !== '') $sheet->setCellValueExplicit("C$row", (string) $a['grupo'], DataType::TYPE_STRING);
+            $sheet->setCellValue("D$row", $aforo ? 'Aforo' : 'Asistencia');
+            if ($a['plazas_max']) $sheet->setCellValue("E$row", $a['plazas_max']);
+            foreach ($a['dias'] as $fecha => $dia) {
+                if (strpos($fecha, $mes) !== 0) continue;
+                $sheet->setCellValue($col($c0 + (int) substr($fecha, 8, 2) - 1) . $row, $aforo ? $dia['personas'] : $dia['asistentes']);
+            }
+            $sheet->setCellValue("$T$row", "=SUM($first$row:$L$row)");
+            $sheet->setCellValue("$D$row", "=COUNT($first$row:$L$row)");
+            if ($aforo) {
+                // Aforo: media por recuento (un día puede tener varios recuentos) y % sobre el aforo máximo.
+                if ($m['media'] !== null) $sheet->setCellValue("$M$row", $m['media']);
+                if ($m['pct_ocupacion'] !== null) $sheet->setCellValue("$PO$row", $m['pct_ocupacion']);
+            } else {
+                if ($m['inscritos_media'] !== null) $sheet->setCellValue("F$row", $m['inscritos_media']);
+                $sheet->setCellValue("$M$row", "=IF($D$row=0,\"\",$T$row/$D$row)");
+                $sheet->setCellValue("$PA$row", "=IF(OR(F$row=\"\",F$row=0,$D$row=0),\"\",$T$row/(F$row*$D$row))");
+                $sheet->setCellValue("$PO$row", "=IF(OR(E$row=\"\",E$row=0,F$row=\"\"),\"\",F$row/E$row)");
+            }
+            $row++;
+        }
+        $last = max(2, $row - 1);
+        $sheet->getStyle("A2:D$last")->applyFromArray($e['texto']);
+        $sheet->getStyle("E2:$L$last")->applyFromArray($e['celda']);
+        $sheet->getStyle("{$T}2:$PO$last")->applyFromArray($e['calc']);
+        $sheet->getStyle("F2:F$last")->getNumberFormat()->setFormatCode($dec);
+        $sheet->getStyle("{$M}2:$M$last")->getNumberFormat()->setFormatCode($dec);
+        $sheet->getStyle("{$PA}2:$PO$last")->getNumberFormat()->setFormatCode($pct);
+        // Días que no tiene el mes, en gris (vacíos).
+        for ($d = $diasMes + 1; $d <= 31; $d++) {
+            $c = $col($c0 + $d - 1);
+            $sheet->getStyle("{$c}1:$c$last")->applyFromArray($e['sin_dia']);
+        }
+
+        $sheet->getColumnDimension('A')->setWidth(24);
+        $sheet->getColumnDimension('B')->setWidth(28);
+        $sheet->getColumnDimension('C')->setWidth(12);
+        $sheet->getColumnDimension('D')->setWidth(11);
+        foreach (['E', 'F'] as $c) $sheet->getColumnDimension($c)->setWidth(9);
+        for ($d = 1; $d <= 31; $d++) $sheet->getColumnDimension($col($c0 + $d - 1))->setWidth(4.5);
+        foreach ([$T, $D, $M, $PA, $PO] as $c) $sheet->getColumnDimension($c)->setWidth(11);
+        $sheet->setAutoFilter("A1:$PO$last");
+        $sheet->freezePane('G2');
+        $sheet->setSelectedCell('A1');
+    }
     $book->setActiveSheetIndex(0);
     return $book;
 }

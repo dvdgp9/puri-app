@@ -43,37 +43,42 @@ $m = informeResumenMetricas($g1);
 check($m['total'] === 27 && $m['dias'] === 3, 'Total y días con datos.');
 check(near($m['media'], 9.0), 'Media = 27 / 3.');
 check(near($m['pct_asistencia'], 27 / 32), '% asistencia = asistentes / suma de inscritos de cada día.');
-check(near($m['pct_plazas'], 27 / 45), '% sobre plazas = asistentes / (15 × 3).');
+check(near($m['pct_ocupacion'], (32 / 3) / 15), '% ocupación = inscritos (media) / plazas.');
 check(near($m['inscritos_media'], 32 / 3), 'Plazas ocupadas = media de inscritos.');
 $sep = informeResumenMetricas($g1, '2026-09');
 check($sep['total'] === 18 && near($sep['pct_asistencia'], 0.9), 'Métricas de un mes.');
-check(informeResumenMetricas($ad)['pct_plazas'] === null, 'Sin plazas no hay % sobre plazas.');
+check(informeResumenMetricas($ad)['pct_ocupacion'] === null, 'Sin plazas no hay % ocupación.');
 $af = informeResumenMetricas($libre);
-check($af['recuentos'] === 4 && near($af['media'], 65 / 4) && near($af['pct_plazas'], 65 / 4 / 30), 'Aforo: media por recuento y % sobre plazas.');
+check($af['recuentos'] === 4 && near($af['media'], 65 / 4) && near($af['pct_ocupacion'], 65 / 4 / 30), 'Aforo: media por recuento y % ocupación.');
 
 $g = informeResumenGlobal([$g1, $ad, $libre]);
 check($g['total'] === 31 && $g['dias'] === 4 && $g['sin_plazas'] === 1, 'El global no mezcla aforo.');
 check(near($g['pct_asistencia'], 31 / 37), '% asistencia global.');
-check(near($g['pct_plazas'], 27 / 45), 'El % sobre plazas global solo usa actividades con plazas.');
+check(near($g['pct_ocupacion'], (32 / 3) / 15), 'El % ocupación global solo usa actividades con plazas.');
 check(informeResumenNombre($g1) === 'Natación infantil (G1)' && informeResumenNombre($ad) === 'Adultos', 'Nombre con grupo.');
 check(informeResumenMeses('2026-09-15', '2026-11-02') === ['2026-09', '2026-10', '2026-11'], 'Meses del periodo.');
 
-// Excel: las fórmulas deben dar lo mismo que el cálculo en PHP.
+// Excel: una pestaña por mes, cada una con una tabla limpia (cabecera en la fila 1, una fila por actividad).
+// Columnas: A Instalación, B Actividad, C Grupo, D Tipo, E Plazas, F Inscritos, G..AK días 1-31,
+// AL Total, AM Días con datos, AN Media, AO % asistencia, AP % ocupación.
 $book = informeResumenExcel([$g1, $ad, $libre], '2026-09-01', '2026-10-31');
-check($book->getSheetNames() === ['Resumen', 'Septiembre 2026', 'Octubre 2026', 'Aforo'], 'Hojas: Resumen, una por mes y Aforo.');
-$res = $book->getSheetByName('Resumen');
-$val = fn($sheet, $cell) => $sheet->getCell($cell)->getCalculatedValue();
-check($val($res, 'B5') === 'Natación infantil (G1)', 'Primera fila del resumen.');
-check((int) $val($res, 'F5') === 27 && (int) $val($res, 'E5') === 3, 'Resumen: total y días desde las hojas mensuales.');
-check(near((float) $val($res, 'H5'), 27 / 32), 'Resumen: % asistencia con fórmulas.');
-check(near((float) $val($res, 'I5'), 27 / 45), 'Resumen: % sobre plazas con fórmulas.');
-check($val($res, 'I6') === '', 'Resumen: sin plazas queda vacío.');
-check(near((float) $val($res, 'H7'), 31 / 37) && near((float) $val($res, 'I7'), 27 / 45), 'Resumen: fila Total.');
-$sepSheet = $book->getSheetByName('Septiembre 2026');
-check($val($sepSheet, 'K5') === 8 && $val($sepSheet, 'M5') === 10, 'Asistentes en la columna de su día (7 y 9).');
-// Septiembre tiene 30 días: columnas E..AH, luego Total (AI), Días (AJ), Media (AK), % (AL), % plazas (AM)
-check((int) $val($sepSheet, 'AI5') === 18 && near((float) $val($sepSheet, 'AL5'), 0.9) && near((float) $val($sepSheet, 'AM5'), 18 / 30), 'Hoja mensual con fórmulas.');
-$aforo = $book->getSheetByName('Aforo');
-check($val($aforo, 'C5') === 'Nado libre' && (int) $val($aforo, 'AJ5') === 45 && near((float) $val($aforo, 'AM5'), 15 / 30), 'Hoja de aforo.');
+check($book->getSheetNames() === ['Septiembre 2026', 'Octubre 2026'], 'Una pestaña por mes: ' . implode(', ', $book->getSheetNames()));
+$sep = $book->getSheetByName('Septiembre 2026');
+$oct = $book->getSheetByName('Octubre 2026');
+$v = fn($sheet, $cell) => $sheet->getCell($cell)->getCalculatedValue();
+check($sep->getMergeCells() === [] && $oct->getMergeCells() === [], 'Sin celdas combinadas.');
+check($v($sep, 'A1') === 'Instalación' && $v($sep, 'F1') === 'Inscritos' && (int) $v($sep, 'G1') === 1 && (int) $v($sep, 'AK1') === 31
+    && $v($sep, 'AL1') === 'Total' && $v($sep, 'AO1') === '% asistencia' && $v($sep, 'AP1') === '% ocupación', 'Cabecera única en la fila 1.');
+check($sep->getHighestRow() === 4, 'Una fila por actividad, sin filas de total.');
+check($v($sep, 'B2') === 'Natación infantil' && $v($sep, 'C2') === 'G1' && $v($sep, 'D2') === 'Asistencia' && (int) $v($sep, 'E2') === 15, 'Datos de la actividad.');
+check((int) $v($sep, 'M2') === 8 && (int) $v($sep, 'O2') === 10, 'Asistentes en la columna de su día (7 y 9).');
+check((int) $v($sep, 'AL2') === 18 && (int) $v($sep, 'AM2') === 2 && near((float) $v($sep, 'AN2'), 9.0), 'Total, días y media con fórmulas.');
+check(near((float) $v($sep, 'F2'), 10.0) && near((float) $v($sep, 'AO2'), 0.9), '% asistencia sobre los inscritos (plazas ocupadas).');
+check(near((float) $v($sep, 'AP2'), 10 / 15), '% ocupación = inscritos / plazas.');
+check((int) $v($sep, 'AL3') === 0 && $v($sep, 'AO3') === '' && $v($sep, 'AP3') === '', 'Actividad sin datos ese mes: fila con ceros y % vacíos.');
+check($v($sep, 'D4') === 'Aforo' && (int) $v($sep, 'M4') === 45 && near((float) $v($sep, 'AN4'), 15.0) && near((float) $v($sep, 'AP4'), 0.5), 'Aforo en la misma tabla.');
+check(near((float) $v($oct, 'AO2'), 0.75) && near((float) $v($oct, 'AP2'), 0.8) && (int) $v($oct, 'T2') === 9, 'Octubre: 9 de 12 inscritos el día 14.');
+check(near((float) $v($oct, 'AO3'), 0.8) && $v($oct, 'AP3') === '', 'Sin plazas: % ocupación vacío.');
+check((string) $sep->getAutoFilter()->getRange() === 'A1:AP4' && $sep->getFreezePane() === 'G2', 'Filtro y paneles inmovilizados.');
 
 echo "informe_resumen_test: OK\n";
